@@ -1,0 +1,122 @@
+import { buildLifecycleReport } from './analyzer/lifecycle.js';
+import { findCandidateCommits } from './git/pickaxe.js';
+import {
+  assertGitRepo,
+  assertRefExists,
+  getCurrentBranchLabel,
+  GitError,
+  hasCommits,
+} from './git/runner.js';
+import { CliOptions, PickaxeReport } from './types.js';
+
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
+export async function generatePickaxeReport(
+  query: string,
+  options: CliOptions,
+): Promise<PickaxeReport> {
+  if (!query || query.length === 0) {
+    throw new ValidationError('Search query must not be empty.');
+  }
+
+  if (options.branch && options.allBranches) {
+    throw new ValidationError(
+      'Cannot combine --branch and --all-branches. Choose one scope.',
+    );
+  }
+
+  if (options.groupBy !== 'file' && options.groupBy !== 'commit') {
+    throw new ValidationError(
+      `Invalid --group-by value "${options.groupBy}". Expected "file" or "commit".`,
+    );
+  }
+
+  if (options.regex) {
+    try {
+      new RegExp(query);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new ValidationError(`Invalid regular expression "${query}": ${msg}`);
+    }
+  }
+
+  const cwd = options.cwd ?? process.cwd();
+  await assertGitRepo(cwd);
+
+  const repoHasCommits = await hasCommits(cwd);
+  if (!repoHasCommits) {
+    return {
+      query,
+      options: {
+        branch: options.branch ?? 'HEAD',
+        allBranches: options.allBranches,
+        ignoreCase: options.ignoreCase,
+        regex: options.regex,
+        ...(options.path ? { path: options.path } : {}),
+        codeOnly: options.codeOnly,
+        all: options.all,
+        groupBy: options.groupBy,
+      },
+      summary: {
+        totalFiles: 0,
+        totalEvents: 0,
+        codeEvents: 0,
+        commentEvents: 0,
+      },
+      files: [],
+      commits: [],
+    };
+  }
+
+  if (options.branch) {
+    await assertRefExists(options.branch, cwd);
+  }
+
+  const branchLabel = options.allBranches
+    ? 'ALL'
+    : options.branch ?? (await getCurrentBranchLabel(cwd));
+
+  const normalizedOptions: CliOptions = { ...options, cwd };
+  const candidates = await findCandidateCommits(query, normalizedOptions);
+  const { files, commits } = await buildLifecycleReport(
+    query,
+    candidates,
+    normalizedOptions,
+  );
+
+  let codeEvents = 0;
+  let commentEvents = 0;
+  for (const f of files) {
+    codeEvents += f.codeEvents.length;
+    commentEvents += f.commentEvents.length;
+  }
+
+  return {
+    query,
+    options: {
+      branch: branchLabel,
+      allBranches: options.allBranches,
+      ignoreCase: options.ignoreCase,
+      regex: options.regex,
+      ...(options.path ? { path: options.path } : {}),
+      codeOnly: options.codeOnly,
+      all: options.all,
+      groupBy: options.groupBy,
+    },
+    summary: {
+      totalFiles: files.length,
+      totalEvents: codeEvents + commentEvents,
+      codeEvents,
+      commentEvents,
+    },
+    files,
+    commits,
+  };
+}
+
+export { GitError };

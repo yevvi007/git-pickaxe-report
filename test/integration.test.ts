@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { promisify } from 'node:util';
+import { formatTerminalReport } from '../src/output/terminal.js';
+import { generatePickaxeReport } from '../src/report.js';
+import { CliOptions } from '../src/types.js';
+
+const execFileAsync = promisify(execFile);
+
+function stripAnsi(text: string): string {
+  return text.replace(/\x1B\[[0-9;]*m/g, '');
+}
+
+function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
+  return {
+    allBranches: false,
+    ignoreCase: false,
+    regex: false,
+    codeOnly: false,
+    all: false,
+    groupBy: 'file',
+    json: false,
+    ...overrides,
+  };
+}
+
+async function git(
+  cwd: string,
+  args: string[],
+  envExtra: Record<string, string> = {},
+): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Jane Doe',
+      GIT_AUTHOR_EMAIL: 'jane@example.com',
+      GIT_COMMITTER_NAME: 'Jane Doe',
+      GIT_COMMITTER_EMAIL: 'jane@example.com',
+      ...envExtra,
+    },
+  });
+  return stdout.trim();
+}
+
+describe('git-pickaxe-report integration', () => {
+  let repoDir: string;
+
+  before(async () => {
+    repoDir = mkdtempSync(path.join(tmpdir(), 'gpr-test-'));
+    await git(repoDir, ['init', '-b', 'main']);
+
+    mkdirSync(path.join(repoDir, 'src', 'billing'), { recursive: true });
+    const taxFile = path.join(repoDir, 'src', 'billing', 'tax.ts');
+
+    // Commit 1 (v0.9.0): multi-line /* ... */ comment mentioning calculateTax
+    writeFileSync(
+      taxFile,
+      [
+        '/*',
+        ' * Architecture design note:',
+        ' * We plan to add calculateTax in the next milestone.',
+        ' */',
+        'export const TAX_VERSION = 1;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'docs: plan billing module'], {
+      GIT_AUTHOR_DATE: '2025-02-01T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-02-01T10:00:00Z',
+    });
+    await git(repoDir, ['tag', '-a', 'v0.9.0', '-m', 'v0.9.0'], {
+      GIT_COMMITTER_DATE: '2025-02-01T10:00:01Z',
+    });
+
+    // Commit 2 (v1.0.0): actual code implementation of calculateTax
+    writeFileSync(
+      taxFile,
+      [
+        '/*',
+        ' * Architecture design note:',
+        ' * We plan to add calculateTax in the next milestone.',
+        ' */',
+        'export const TAX_VERSION = 1;',
+        '',
+        'export function calculateTax(amount: number): number {',
+        '  return amount * 0.2;',
+        '}',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'feat: add tax calculator'], {
+      GIT_AUTHOR_DATE: '2025-03-10T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-03-10T10:00:00Z',
+    });
+    await git(repoDir, ['tag', '-a', 'v1.0.0', '-m', 'v1.0.0'], {
+      GIT_COMMITTER_DATE: '2025-03-10T10:00:01Z',
+    });
+
+    // Intermediate commit (v1.1.0): modify calculateTax occurrence count in code
+    writeFileSync(
+      taxFile,
+      [
+        '/*',
+        ' * Architecture design note:',
+        ' * We plan to add calculateTax in the next milestone.',
+        ' */',
+        'export const TAX_VERSION = 2;',
+        '',
+        'export function calculateTax(amount: number): number {',
+        '  return amount * 0.25;',
+        '}',
+        '',
+        'export const defaultTax = calculateTax(100);',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'feat: add defaultTax helper'], {
+      GIT_AUTHOR_DATE: '2025-05-01T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-05-01T10:00:00Z',
+    });
+    await git(repoDir, ['tag', '-a', 'v1.1.0', '-m', 'v1.1.0'], {
+      GIT_COMMITTER_DATE: '2025-05-01T10:00:01Z',
+    });
+
+    // Separate feature branch with a different symbol + regex target
+    await git(repoDir, ['checkout', '-b', 'feature/async-fetch']);
+    const apiFile = path.join(repoDir, 'src', 'api.ts');
+    writeFileSync(
+      apiFile,
+      [
+        'export async function fetchUser(id: string) {',
+        '  return { id, tax: 0 };',
+        '}',
+        '',
+        'export function featureOnlySymbol() {',
+        '  return "feature";',
+        '}',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'feat: add fetchUser on feature branch'], {
+      GIT_AUTHOR_NAME: 'Alex Kim',
+      GIT_AUTHOR_EMAIL: 'alex@example.com',
+      GIT_COMMITTER_NAME: 'Alex Kim',
+      GIT_COMMITTER_EMAIL: 'alex@example.com',
+      GIT_AUTHOR_DATE: '2025-06-15T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-06-15T10:00:00Z',
+    });
+
+    // Switch back to main and delete original calculateTax symbol (v2.0.0)
+    await git(repoDir, ['checkout', 'main']);
+    writeFileSync(
+      taxFile,
+      [
+        '/*',
+        ' * Architecture design note:',
+        ' * We plan to add calculateTax in the next milestone.',
+        ' */',
+        'export const TAX_VERSION = 3;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'refactor: move tax to external service'], {
+      GIT_AUTHOR_NAME: 'Alex Kim',
+      GIT_AUTHOR_EMAIL: 'alex@example.com',
+      GIT_COMMITTER_NAME: 'Alex Kim',
+      GIT_COMMITTER_EMAIL: 'alex@example.com',
+      GIT_AUTHOR_DATE: '2025-08-22T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-08-22T10:00:00Z',
+    });
+    await git(repoDir, ['tag', '-a', 'v2.0.0', '-m', 'v2.0.0'], {
+      GIT_COMMITTER_DATE: '2025-08-22T10:00:01Z',
+    });
+  });
+
+  after(() => {
+    if (repoDir) {
+      rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('distinguishes multi-line comment mentions (v0.9.0) from code intro (v1.0.0) and removal (v2.0.0)', async () => {
+    const report = await generatePickaxeReport(
+      'calculateTax',
+      makeOptions({ cwd: repoDir }),
+    );
+
+    assert.equal(report.files.length, 1);
+    const taxReport = report.files[0];
+    assert.equal(taxReport.file, 'src/billing/tax.ts');
+
+    assert.equal(taxReport.codeEvents.length, 2);
+    assert.equal(taxReport.codeEvents[0].action, 'Introduced');
+    assert.equal(taxReport.codeEvents[0].commit.release, 'v1.0.0');
+    assert.equal(taxReport.codeEvents[0].commit.subject, 'feat: add tax calculator');
+    assert.equal(taxReport.codeEvents[0].commit.branches, undefined);
+
+    assert.equal(taxReport.codeEvents[1].action, 'Removed');
+    assert.equal(taxReport.codeEvents[1].commit.release, 'v2.0.0');
+    assert.equal(taxReport.codeEvents[1].commit.author, 'Alex Kim');
+
+    assert.equal(taxReport.commentEvents.length, 1);
+    assert.equal(taxReport.commentEvents[0].action, 'Mentioned');
+    assert.equal(taxReport.commentEvents[0].commit.release, 'v0.9.0');
+
+    const terminal = stripAnsi(formatTerminalReport(report));
+    assert.match(terminal, /File: src\/billing\/tax\.ts/);
+    assert.match(terminal, /\[CODE\] Introduced:/);
+    assert.match(terminal, /Release: v1\.0\.0/);
+    assert.match(terminal, /\[COMMENT\] Mentioned:/);
+    assert.doesNotMatch(terminal, /Branches:/);
+  });
+
+  it('supports --code-only and --all intermediate commits', async () => {
+    const codeOnlyReport = await generatePickaxeReport(
+      'calculateTax',
+      makeOptions({ cwd: repoDir, codeOnly: true }),
+    );
+    assert.equal(codeOnlyReport.files[0].commentEvents.length, 0);
+    assert.equal(codeOnlyReport.summary.commentEvents, 0);
+
+    const allEventsReport = await generatePickaxeReport(
+      'calculateTax',
+      makeOptions({ cwd: repoDir, all: true, codeOnly: true }),
+    );
+    const actions = allEventsReport.files[0].codeEvents.map((e) => e.action);
+    assert.deepEqual(actions, ['Introduced', 'Modified', 'Removed']);
+    assert.equal(allEventsReport.files[0].codeEvents[1].commit.release, 'v1.1.0');
+  });
+
+  it('isolates current branch by default and discovers other branches with --branch and --all-branches', async () => {
+    const defaultReport = await generatePickaxeReport(
+      'featureOnlySymbol',
+      makeOptions({ cwd: repoDir }),
+    );
+    assert.equal(defaultReport.files.length, 0);
+
+    const branchReport = await generatePickaxeReport(
+      'featureOnlySymbol',
+      makeOptions({ cwd: repoDir, branch: 'feature/async-fetch' }),
+    );
+    assert.equal(branchReport.files.length, 1);
+    assert.equal(branchReport.files[0].file, 'src/api.ts');
+    assert.equal(branchReport.files[0].codeEvents[0].commit.branches, undefined);
+
+    const allBranchesReport = await generatePickaxeReport(
+      'featureOnlySymbol',
+      makeOptions({ cwd: repoDir, allBranches: true }),
+    );
+    assert.equal(allBranchesReport.files.length, 1);
+    const branches = allBranchesReport.files[0].codeEvents[0].commit.branches;
+    assert.ok(branches && branches.includes('feature/async-fetch'));
+
+    const terminal = stripAnsi(formatTerminalReport(allBranchesReport));
+    assert.match(terminal, /\| Branches: .*feature\/async-fetch/);
+  });
+
+  it('supports -i case-insensitivity, --regex, --path glob, and --group-by commit', async () => {
+    const icaseReport = await generatePickaxeReport(
+      'calculatetax',
+      makeOptions({
+        cwd: repoDir,
+        ignoreCase: true,
+        path: 'src/**/*.ts',
+        codeOnly: true,
+      }),
+    );
+    assert.equal(icaseReport.files.length, 1);
+    assert.equal(icaseReport.files[0].codeEvents.length, 2);
+
+    const regexReport = await generatePickaxeReport(
+      'async\\s+function\\s+fetchUser',
+      makeOptions({
+        cwd: repoDir,
+        regex: true,
+        allBranches: true,
+        groupBy: 'commit',
+      }),
+    );
+    assert.equal(regexReport.commits.length, 1);
+    assert.equal(regexReport.commits[0].events[0].file, 'src/api.ts');
+    assert.equal(regexReport.commits[0].events[0].action, 'Introduced');
+
+    const commitTerminal = stripAnsi(formatTerminalReport(regexReport));
+    assert.match(commitTerminal, /src\/api\.ts/);
+    assert.match(commitTerminal, /Branches:/);
+  });
+
+  it('executes compiled CLI binary cleanly with --json', async () => {
+    const binPath = path.resolve(process.cwd(), 'dist', 'index.js');
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [binPath, 'calculateTax', '--json'],
+      { cwd: repoDir },
+    );
+    const parsed = JSON.parse(stdout);
+    assert.equal(parsed.query, 'calculateTax');
+    assert.equal(parsed.summary.totalFiles, 1);
+    assert.equal(parsed.files[0].codeEvents[0].commit.release, 'v1.0.0');
+  });
+});

@@ -1,0 +1,163 @@
+import Table from 'cli-table3';
+import pc from 'picocolors';
+import { CommitInfo, LifecycleEvent, PickaxeReport } from '../types.js';
+
+function formatCategoryTag(category: LifecycleEvent['category']): string {
+  return category === 'CODE'
+    ? pc.cyan('[CODE]')
+    : pc.yellow('[COMMENT]');
+}
+
+function formatActionLabel(event: LifecycleEvent): string {
+  const base = `${event.action}:`;
+  if (event.category === 'CODE') {
+    const padded = base.padEnd(11, ' '); // aligns 'Introduced:' (11) and 'Removed:   ' (11)
+    if (event.action === 'Introduced') return pc.green(padded);
+    if (event.action === 'Removed') return pc.red(padded);
+    return pc.blue(padded);
+  }
+  if (event.action === 'Mentioned') return pc.magenta(base);
+  if (event.action === 'Removed') return pc.red(base);
+  return pc.blue(base);
+}
+
+function formatDeltaSuffix(event: LifecycleEvent, showAll: boolean): string {
+  if (!showAll) return '';
+  const sign = event.delta > 0 ? `+${event.delta}` : `${event.delta}`;
+  return pc.dim(` (${sign}, count: ${event.beforeCount} -> ${event.afterCount})`);
+}
+
+function formatReleaseLine(
+  commit: CommitInfo,
+  includeBranches: boolean,
+  indent = '         ',
+): string {
+  const releaseLabel = commit.release ?? 'unreleased';
+  let line = `${indent}${pc.dim('Release:')} ${commit.release ? pc.bold(releaseLabel) : pc.dim(releaseLabel)}`;
+  if (includeBranches) {
+    const branches =
+      commit.branches && commit.branches.length > 0
+        ? commit.branches.join(', ')
+        : 'none';
+    line += ` ${pc.dim('|')} ${pc.dim('Branches:')} ${pc.cyan(branches)}`;
+  }
+  return line;
+}
+
+function formatEventLines(
+  event: LifecycleEvent,
+  includeBranches: boolean,
+  showAll: boolean,
+): string[] {
+  const { commit } = event;
+  const tag = formatCategoryTag(event.category);
+  const action = formatActionLabel(event);
+  const deltaSuffix = formatDeltaSuffix(event, showAll);
+  const header = `  ${tag} ${action} ${pc.yellow(commit.shortHash)} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"${deltaSuffix}`;
+  const meta = formatReleaseLine(commit, includeBranches);
+  return [header, meta];
+}
+
+function renderSummaryTable(report: PickaxeReport): string {
+  const table = new Table({
+    head: [
+      pc.bold('Query'),
+      pc.bold('Scope'),
+      pc.bold('Files'),
+      pc.bold('Code Events'),
+      pc.bold('Comment Mentions'),
+    ],
+    style: { head: [], border: ['dim'] },
+  });
+
+  const scope = report.options.allBranches
+    ? 'all branches'
+    : report.options.branch;
+
+  table.push([
+    report.query,
+    scope,
+    String(report.summary.totalFiles),
+    String(report.summary.codeEvents),
+    String(report.summary.commentEvents),
+  ]);
+
+  return table.toString();
+}
+
+export function formatTerminalReport(report: PickaxeReport): string {
+  const lines: string[] = [];
+
+  if (report.summary.totalEvents === 0) {
+    lines.push(
+      pc.yellow(
+        `No matching lifecycle events found for "${report.query}" in ${
+          report.options.allBranches
+            ? 'all branches'
+            : `branch "${report.options.branch}"`
+        }.`,
+      ),
+    );
+    return lines.join('\n');
+  }
+
+  if (report.options.groupBy === 'commit') {
+    for (const commitGroup of report.commits) {
+      const { commit, events } = commitGroup;
+      lines.push(
+        `${pc.bold(pc.yellow(commit.shortHash))} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"`,
+      );
+      lines.push(formatReleaseLine(commit, report.options.allBranches, '  '));
+
+      const table = new Table({
+        head: [
+          pc.bold('Type'),
+          pc.bold('Event'),
+          pc.bold('File'),
+          pc.bold('Count'),
+        ],
+        style: { head: [], border: ['dim'] },
+      });
+
+      for (const ev of events) {
+        const typeStr =
+          ev.category === 'CODE' ? pc.cyan('CODE') : pc.yellow('COMMENT');
+        const actionStr =
+          ev.action === 'Introduced'
+            ? pc.green(ev.action)
+            : ev.action === 'Removed'
+              ? pc.red(ev.action)
+              : ev.action === 'Mentioned'
+                ? pc.magenta(ev.action)
+                : pc.blue(ev.action);
+        table.push([
+          typeStr,
+          actionStr,
+          ev.file,
+          `${ev.beforeCount} -> ${ev.afterCount}`,
+        ]);
+      }
+
+      lines.push(table.toString());
+      lines.push('');
+    }
+  } else {
+    for (const fileReport of report.files) {
+      lines.push(`${pc.bold('File:')} ${pc.underline(fileReport.file)}`);
+      for (const ev of fileReport.codeEvents) {
+        lines.push(
+          ...formatEventLines(ev, report.options.allBranches, report.options.all),
+        );
+      }
+      for (const ev of fileReport.commentEvents) {
+        lines.push(
+          ...formatEventLines(ev, report.options.allBranches, report.options.all),
+        );
+      }
+      lines.push('');
+    }
+  }
+
+  lines.push(renderSummaryTable(report));
+  return lines.join('\n');
+}
