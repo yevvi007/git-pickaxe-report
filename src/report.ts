@@ -1,3 +1,9 @@
+/**
+ * Top-level orchestration: validates options, checks repository state, runs
+ * pickaxe discovery and lifecycle analysis, and assembles the final report
+ * with its summary counts.
+ */
+
 import { buildLifecycleReport } from './analyzer/lifecycle.js';
 import { findCandidateCommits } from './git/pickaxe.js';
 import {
@@ -9,6 +15,7 @@ import {
 } from './git/runner.js';
 import { CliOptions, PickaxeReport } from './types.js';
 
+/** Raised for invalid CLI input or unmet repository preconditions. */
 export class ValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -16,6 +23,10 @@ export class ValidationError extends Error {
   }
 }
 
+/**
+ * Validates input, verifies the repository, and returns a complete report;
+ * a repository with no commits yields an empty report rather than an error.
+ */
 export async function generatePickaxeReport(
   query: string,
   options: CliOptions,
@@ -49,6 +60,7 @@ export async function generatePickaxeReport(
   await assertGitRepo(cwd);
 
   const repoHasCommits = await hasCommits(cwd);
+  // An empty repository is a valid empty report, not a failure.
   if (!repoHasCommits) {
     return {
       query,
@@ -77,6 +89,7 @@ export async function generatePickaxeReport(
     await assertRefExists(options.branch, cwd);
   }
 
+  // Display label: ALL, the requested branch, or the current HEAD branch.
   const branchLabel = options.allBranches
     ? 'ALL'
     : options.branch ?? (await getCurrentBranchLabel(cwd));
@@ -89,6 +102,7 @@ export async function generatePickaxeReport(
     normalizedOptions,
   );
 
+  // Counts reflect only the events selected for the final report.
   let codeEvents = 0;
   let commentEvents = 0;
   for (const f of files) {

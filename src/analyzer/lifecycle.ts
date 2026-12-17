@@ -1,3 +1,9 @@
+/**
+ * Builds the lifecycle report from candidate commits by comparing each file's
+ * before/after snapshots, counting matches in code and comments separately,
+ * and tracking first introduction, last removal, and first mention per file.
+ */
+
 import {
   CandidateCommit,
   CliOptions,
@@ -11,6 +17,7 @@ import { getFileContentAtRef } from '../git/pickaxe.js';
 import { splitCodeAndComments } from './lexer.js';
 import { createQueryMatcher } from './matcher.js';
 
+/** Accumulated per-file history as candidate commits are traversed in order. */
 interface FileHistoryState {
   codeFirstIntro: LifecycleEvent | null;
   codeLastRemoval: LifecycleEvent | null;
@@ -20,6 +27,10 @@ interface FileHistoryState {
   allCommentEvents: LifecycleEvent[];
 }
 
+/**
+ * Classifies the occurrence changes in each candidate commit and returns the
+ * selected events grouped by file and by commit.
+ */
 export async function buildLifecycleReport(
   query: string,
   candidates: CandidateCommit[],
@@ -55,6 +66,7 @@ export async function buildLifecycleReport(
     for (const fileChange of candidate.files) {
       const targetPath = fileChange.path;
 
+      // Added files have no parent snapshot; deleted files have no post-image.
       const beforeBlob =
         fileChange.status === 'A'
           ? { exists: false, isBinary: false, content: '' }
@@ -79,6 +91,7 @@ export async function buildLifecycleReport(
       );
       const afterSplit = splitCodeAndComments(afterBlob.content, targetPath);
 
+      // Recount on classified text: a pickaxe hit can leave both counts unchanged.
       const beforeCode = matcher.count(beforeSplit.codeText);
       const afterCode = matcher.count(afterSplit.codeText);
       const codeDelta = afterCode - beforeCode;
@@ -108,6 +121,7 @@ export async function buildLifecycleReport(
 
       if (codeDelta !== 0) {
         state.lastCodeCount = afterCode;
+        // Zero -> positive introduces, positive -> zero removes, all else modifies.
         const action =
           beforeCode === 0 && afterCode > 0
             ? 'Introduced'
@@ -126,17 +140,20 @@ export async function buildLifecycleReport(
         };
 
         state.allCodeEvents.push(event);
+        // Keep only the earliest commit that raises the code count above zero.
         if (
           !state.codeFirstIntro &&
           ((beforeCode === 0 && afterCode > 0) || codeDelta > 0)
         ) {
           state.codeFirstIntro = { ...event, action: 'Introduced' };
         }
+        // Overwrite on each disappearance so the latest removal wins.
         if (beforeCode > 0 && afterCode === 0) {
           state.codeLastRemoval = event;
         }
       }
 
+      // Comment transitions mirror code ones, but first appearance is "Mentioned".
       if (commentDelta !== 0 && !options.codeOnly) {
         const action =
           beforeComment === 0 && afterComment > 0
@@ -182,6 +199,8 @@ export async function buildLifecycleReport(
     let codeEvents: LifecycleEvent[] = [];
     let commentEvents: LifecycleEvent[] = [];
 
+    // The default view keeps only first introduction, latest removal and
+    // first mention; --all retains every recorded transition.
     if (options.all) {
       codeEvents = state.allCodeEvents;
       commentEvents = options.codeOnly ? [] : state.allCommentEvents;
@@ -189,6 +208,8 @@ export async function buildLifecycleReport(
       if (state.codeFirstIntro) {
         codeEvents.push(state.codeFirstIntro);
       }
+      // A removal is hidden when the symbol still exists at HEAD, unless the
+      // search spans branches where the file may have been deleted on one.
       if (
         state.codeLastRemoval &&
         (options.allBranches || state.lastCodeCount === 0)
@@ -210,6 +231,7 @@ export async function buildLifecycleReport(
       commentEvents,
     });
 
+    // Index only events selected for the file view so both groupings agree.
     for (const ev of codeEvents) recordForCommitView(ev);
     for (const ev of commentEvents) recordForCommitView(ev);
   }

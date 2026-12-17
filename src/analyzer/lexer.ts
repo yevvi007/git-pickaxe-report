@@ -1,5 +1,17 @@
+/**
+ * State-machine lexer that classifies source text as code or comments.
+ *
+ * Tracks quoted strings, template literals and their `${...}` interpolations,
+ * line/block comments, regex literals, and language-dependent `#` comments so
+ * occurrence counts can be computed over code and comments separately.
+ */
+
 import path from 'node:path';
 
+/**
+ * A file snapshot split into its code text and its comment text.
+ * Line structure is preserved so each half can be counted independently.
+ */
 export interface ClassifiedContent {
   codeText: string;
   commentText: string;
@@ -12,6 +24,7 @@ type LexState =
   | 'TEMPLATE'
   | 'BLOCK_COMMENT';
 
+/** How `#` is interpreted for a given file type. */
 type HashMode = 'always' | 'shebang-only' | 'heuristic';
 
 const HASH_ALWAYS_EXTS = new Set([
@@ -46,6 +59,10 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   'await', 'yield', 'else', 'do',
 ]);
 
+/**
+ * Resolves the `#` policy from the file name/extension; unknown types fall
+ * back to the whitespace-based heuristic.
+ */
 function getHashMode(filePath?: string): HashMode {
   if (!filePath) return 'heuristic';
   const base = path.basename(filePath).toLowerCase();
@@ -62,6 +79,7 @@ function supportsRegexLiteral(filePath?: string): boolean {
   return REGEX_LITERAL_EXTS.has(ext);
 }
 
+/** Detects a line-continuation backslash (an odd number of trailing `\`). */
 function endsWithUnescapedBackslash(line: string): boolean {
   let count = 0;
   for (let i = line.length - 1; i >= 0 && line[i] === '\\'; i--) {
@@ -70,6 +88,7 @@ function endsWithUnescapedBackslash(line: string): boolean {
   return count % 2 === 1;
 }
 
+/** Heuristic: whether a `/` can begin a regex after this token. */
 function canStartRegexLiteral(
   lastNonWsChar: string | null,
   lastWord: string,
@@ -80,6 +99,11 @@ function canStartRegexLiteral(
   return false;
 }
 
+/**
+ * Splits source text into code and comment text with a line-by-line state
+ * machine. `filePath` selects the `#` policy and enables regex-literal parsing
+ * in JavaScript/TypeScript-like files.
+ */
 export function splitCodeAndComments(
   content: string,
   filePath?: string,
@@ -112,6 +136,7 @@ export function splitCodeAndComments(
           commentOut += '*/';
           i += 2;
           state = 'CODE';
+          // Separate code on either side of the comment so tokens do not merge.
           if (codeOut.length > 0 && !/\s$/.test(codeOut)) {
             codeOut += ' ';
           }
@@ -122,6 +147,8 @@ export function splitCodeAndComments(
         continue;
       }
 
+      // String literals are opaque: consume escape pairs as a unit so an
+      // escaped quote cannot prematurely end the string.
       if (state === 'SINGLE_QUOTE') {
         codeOut += ch;
         if (ch === '\\' && i + 1 < line.length) {
@@ -163,6 +190,7 @@ export function splitCodeAndComments(
           continue;
         }
         if (ch === '$' && next === '{') {
+          // An interpolation temporarily resumes CODE until its matching `}`.
           codeOut += '${';
           templateBraceStack.push(0);
           state = 'CODE';
@@ -183,12 +211,14 @@ export function splitCodeAndComments(
         continue;
       }
       // state === 'CODE'
+      // A line comment consumes the rest of this physical line.
       if (ch === '/' && next === '/') {
         commentOut += line.slice(i);
         break;
       }
 
       if (ch === '/' && next === '*') {
+        // Block-comment state persists across lines until `*/` is seen.
         commentOut += '/*';
         state = 'BLOCK_COMMENT';
         i += 2;
@@ -196,6 +226,9 @@ export function splitCodeAndComments(
       }
 
       if (ch === '#') {
+        // Only a shebang, a hash-comment language, or (in heuristic mode) a
+        // `#` at line start / after whitespace counts as a comment; this keeps
+        // identifiers and color literals such as `#fff` in code.
         const isShebang = lineIdx === 0 && i === 0 && next === '!';
         const isHashComment =
           isShebang ||
@@ -229,6 +262,8 @@ export function splitCodeAndComments(
         continue;
       }
 
+      // In JS/TS-like files a `/` can open a regex only where an expression
+      // may start; otherwise it is division and stays in code.
       if (
         ch === '/' &&
         allowRegexLiterals &&
@@ -243,6 +278,7 @@ export function splitCodeAndComments(
             j += 2;
             continue;
           }
+          // A `/` inside `[...]` is a literal character, not the closing slash.
           if (rc === '[' && !inCharClass) {
             inCharClass = true;
           } else if (rc === ']' && inCharClass) {
@@ -255,6 +291,7 @@ export function splitCodeAndComments(
           j += 1;
         }
         if (closed) {
+          // Include trailing regex flags in the literal emitted as code.
           while (j < line.length && /[a-z]/i.test(line[j])) {
             j += 1;
           }
@@ -267,6 +304,8 @@ export function splitCodeAndComments(
         }
       }
 
+      // Inside `${...}`, a `}` at depth zero closes the interpolation and
+      // returns the lexer to TEMPLATE.
       if (templateBraceStack.length > 0) {
         if (ch === '{') {
           templateBraceStack[templateBraceStack.length - 1] += 1;
@@ -297,6 +336,8 @@ export function splitCodeAndComments(
       i += 1;
     }
 
+    // Plain strings end at the line boundary unless continued with a trailing
+    // backslash; template and block-comment states deliberately carry over.
     if (
       (state === 'SINGLE_QUOTE' || state === 'DOUBLE_QUOTE') &&
       !endsWithUnescapedBackslash(line)

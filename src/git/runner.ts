@@ -5,6 +5,7 @@ const execFileAsync = promisify(execFile);
 
 const MAX_BUFFER = 64 * 1024 * 1024; // 64 MB
 
+/** Raised when a git command fails or git is unavailable. */
 export class GitError extends Error {
   constructor(message: string) {
     super(message);
@@ -12,6 +13,7 @@ export class GitError extends Error {
   }
 }
 
+/** Runs a git command and returns its stdout as text. */
 export async function execGit(args: string[], cwd?: string): Promise<string> {
   try {
     const { stdout } = await execFileAsync('git', args, {
@@ -30,6 +32,7 @@ export async function execGit(args: string[], cwd?: string): Promise<string> {
   }
 }
 
+/** Runs a git command and returns raw stdout, preserving binary content. */
 export async function execGitBuffer(args: string[], cwd?: string): Promise<Buffer> {
   try {
     const { stdout } = await execFileAsync('git', args, {
@@ -50,6 +53,7 @@ export async function execGitBuffer(args: string[], cwd?: string): Promise<Buffe
   }
 }
 
+/** Verifies the working directory is inside a Git work tree. */
 export async function assertGitRepo(cwd?: string): Promise<string> {
   try {
     const root = await execGit(['rev-parse', '--show-toplevel'], cwd);
@@ -59,6 +63,7 @@ export async function assertGitRepo(cwd?: string): Promise<string> {
   }
 }
 
+/** Reports whether HEAD resolves to a commit. */
 export async function hasCommits(cwd?: string): Promise<boolean> {
   try {
     await execGit(['rev-parse', '--verify', '--quiet', 'HEAD'], cwd);
@@ -68,6 +73,7 @@ export async function hasCommits(cwd?: string): Promise<boolean> {
   }
 }
 
+/** Verifies a branch or ref resolves to a commit. */
 export async function assertRefExists(ref: string, cwd?: string): Promise<void> {
   try {
     await execGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
@@ -76,6 +82,7 @@ export async function assertRefExists(ref: string, cwd?: string): Promise<void> 
   }
 }
 
+/** Returns the current branch's short name, or `HEAD` when detached. */
 export async function getCurrentBranchLabel(cwd?: string): Promise<string> {
   try {
     const out = await execGit(['symbolic-ref', '--short', 'HEAD'], cwd);

@@ -1,5 +1,7 @@
+/** Dimension used to group report output. */
 export type GroupByMode = 'file' | 'commit';
 
+/** Parsed CLI options controlling search scope, matching, and output. */
 export interface CliOptions {
   branch?: string;
   allBranches: boolean;
@@ -10,25 +12,32 @@ export interface CliOptions {
   all: boolean;
   groupBy: GroupByMode;
   json: boolean;
+  /** Repository root; defaults to the process working directory. */
   cwd?: string;
 }
 
+/** Commit identity and release metadata shown for a lifecycle event. */
 export interface CommitInfo {
   hash: string;
   shortHash: string;
   author: string;
   date: string;
   subject: string;
+  /** Earliest tag containing this commit, if any. */
   release: string | null;
+  /** Containing branches; present only when scanning all branches. */
   branches?: string[];
 }
 
+/** A file touched by a commit; renames and copies have distinct old/new paths. */
 export interface FileChange {
   status: 'A' | 'M' | 'D' | 'R' | 'C' | 'T' | 'U' | 'X';
+  /** Path before a rename/copy; otherwise the same as `path`. */
   oldPath: string;
   path: string;
 }
 
+/** A commit surfaced by the pickaxe search, with its changed files. */
 export interface CandidateCommit {
   hash: string;
   shortHash: string;
@@ -38,10 +47,13 @@ export interface CandidateCommit {
   files: FileChange[];
 }
 
+/** Whether a match occurs in code or in a comment. */
 export type EventCategory = 'CODE' | 'COMMENT';
 
+/** How the occurrence count changed at a commit. */
 export type EventAction = 'Introduced' | 'Removed' | 'Mentioned' | 'Modified';
 
+/** One classified occurrence-count change in a file at a commit. */
 export interface LifecycleEvent {
   category: EventCategory;
   action: EventAction;
@@ -49,20 +61,24 @@ export interface LifecycleEvent {
   commit: CommitInfo;
   beforeCount: number;
   afterCount: number;
+  /** Signed change in the occurrence count (`afterCount - beforeCount`). */
   delta: number;
 }
 
+/** Lifecycle events for a single file, split by category. */
 export interface FileReport {
   file: string;
   codeEvents: LifecycleEvent[];
   commentEvents: LifecycleEvent[];
 }
 
+/** Lifecycle events grouped under a single commit. */
 export interface CommitReport {
   commit: CommitInfo;
   events: LifecycleEvent[];
 }
 
+/** Aggregate file and event counts for a report. */
 export interface ReportSummary {
   totalFiles: number;
   totalEvents: number;
@@ -70,6 +86,7 @@ export interface ReportSummary {
   commentEvents: number;
 }
 
+/** Complete report payload consumed by the JSON and terminal formatters. */
 export interface PickaxeReport {
   query: string;
   options: {

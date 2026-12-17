@@ -85,6 +85,7 @@ function renderSummaryTable(report: PickaxeReport): string {
   return table.toString();
 }
 
+/** Renders a report for terminal output, grouped by file or by commit. */
 export function formatTerminalReport(report: PickaxeReport): string {
   const lines: string[] = [];
 

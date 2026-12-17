@@ -1,7 +1,9 @@
+/** Counts non-overlapping occurrences of a query in a piece of text. */
 export interface QueryMatcher {
   count(text: string): number;
 }
 
+/** Creates a literal or regex matcher with the requested case sensitivity. */
 export function createQueryMatcher(
   query: string,
   options: { regex: boolean; ignoreCase: boolean },
@@ -17,6 +19,7 @@ export function createQueryMatcher(
         let match: RegExpExecArray | null;
         while ((match = re.exec(text)) !== null) {
           matches += 1;
+          // Skip past zero-length matches to avoid stalling on empty regex hits.
           if (match[0].length === 0) {
             re.lastIndex += 1;
           }

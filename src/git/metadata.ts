@@ -1,11 +1,18 @@
+/**
+ * Resolves per-commit release tags and containing branches via git, caching
+ * results by hash so each reported commit is queried only once.
+ */
+
 import { CommitInfo } from '../types.js';
 import { execGit } from './runner.js';
 
+/** Release/branch information resolved for a commit. */
 export interface CommitMetadata {
   release: string | null;
   branches?: string[];
 }
 
+/** Caching resolver that enriches basic commit data with release and branches. */
 export class MetadataResolver {
   private readonly cache = new Map<string, CommitMetadata>();
 
@@ -14,6 +21,7 @@ export class MetadataResolver {
     private readonly cwd?: string,
   ) {}
 
+  /** Attaches the cached release tag and, when enabled, containing branches. */
   async enrichCommit(base: {
     hash: string;
     shortHash: string;

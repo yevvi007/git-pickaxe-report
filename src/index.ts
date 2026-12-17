@@ -14,6 +14,7 @@ import { CliOptions, GroupByMode } from './types.js';
 
 export const VERSION = '1.0.0';
 
+/** Builds the Commander CLI program used by the executable entry point. */
 export function buildProgram(): Command {
   const program = new Command();
 

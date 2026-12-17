@@ -1,37 +1,52 @@
+/**
+ * Git pickaxe layer: discovers commits where `git log -S` reports a change in
+ * the query's occurrence count, parses the NUL-delimited log output, and reads
+ * file snapshots at arbitrary refs for before/after analysis.
+ */
+
 import { CandidateCommit, CliOptions, FileChange } from '../types.js';
 import { execGitBuffer } from './runner.js';
 
 const COMMIT_MARKER = '__GPR_COMMIT__';
 const FILES_MARKER = '__GPR_FILES__';
 
+/** Enables git's `:(glob)` magic when the path pattern has wildcard characters. */
 function buildPathspec(pathPattern: string): string {
   const hasGlobChars = /[*?[\]]/.test(pathPattern);
   return hasGlobChars ? `:(glob)${pathPattern}` : pathPattern;
 }
 
+/**
+ * Runs `git log -S` over the selected branch scope and returns the candidate
+ * commits with their changed files, oldest first.
+ */
 export async function findCandidateCommits(
   query: string,
   options: CliOptions,
 ): Promise<CandidateCommit[]> {
+  // Markers and NUL-delimited fields keep output unambiguous even when
+  // subjects or paths contain punctuation, spaces, or newlines.
   const args: string[] = [
     'log',
-    '--reverse',
+    '--reverse', // oldest first, so lifecycle transitions are seen in order
     '--no-abbrev-commit',
     `--format=${COMMIT_MARKER}%x00%H%x00%h%x00%an%x00%cs%x00%s%x00${FILES_MARKER}`,
     '--name-status',
     '-z',
   ];
 
+  // Scope: every ref, one explicit branch, or HEAD by default.
   if (options.allBranches) {
     args.push('--all');
   } else {
     args.push(options.branch || 'HEAD');
   }
 
+  // The pickaxe selects commits where the number of query hits changed.
   args.push(`-S${query}`);
 
   if (options.regex) {
-    args.push('--pickaxe-regex');
+    args.push('--pickaxe-regex'); // treat the query as a regex, not a literal
   }
 
   if (options.ignoreCase) {
@@ -39,6 +54,7 @@ export async function findCandidateCommits(
   }
 
   if (options.path) {
+    // `--` ends the revision list; glob magic handles wildcard patterns.
     args.push('--', buildPathspec(options.path));
   }
 
@@ -51,6 +67,7 @@ export async function findCandidateCommits(
   return parseGitLogOutput(raw);
 }
 
+/** Parses the marker/NUL-delimited `git log` output into candidate commits. */
 export function parseGitLogOutput(raw: string): CandidateCommit[] {
   const commits: CandidateCommit[] = [];
   const chunks = raw.split(`${COMMIT_MARKER}\0`);
@@ -86,6 +103,7 @@ export function parseGitLogOutput(raw: string): CandidateCommit[] {
         const statusToken = tokens[i];
         const statusCode = statusToken[0] as FileChange['status'];
 
+        // R/C tokens carry old and new paths; other statuses carry one path.
         if (statusCode === 'R' || statusCode === 'C') {
           const oldPath = tokens[i + 1];
           const newPath = tokens[i + 2];
@@ -126,12 +144,17 @@ export function parseGitLogOutput(raw: string): CandidateCommit[] {
   return commits;
 }
 
+/** A file snapshot at a ref: missing, binary, or readable UTF-8 text. */
 export interface FileBlobResult {
   exists: boolean;
   isBinary: boolean;
   content: string;
 }
 
+/**
+ * Reads `<ref>:<filePath>` with `git show`; missing files and binaries are
+ * returned without content so callers can skip them.
+ */
 export async function getFileContentAtRef(
   ref: string,
   filePath: string,
