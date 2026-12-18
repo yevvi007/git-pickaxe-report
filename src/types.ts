@@ -47,8 +47,8 @@ export interface CandidateCommit {
   files: FileChange[];
 }
 
-/** Whether a match occurs in code or in a comment. */
-export type EventCategory = 'CODE' | 'COMMENT';
+/** Whether a match occurs in code, a comment, or documentation. */
+export type EventCategory = 'CODE' | 'COMMENT' | 'DOC';
 
 /** How the occurrence count changed at a commit. */
 export type EventAction = 'Introduced' | 'Removed' | 'Mentioned' | 'Modified';
@@ -70,6 +70,7 @@ export interface FileReport {
   file: string;
   codeEvents: LifecycleEvent[];
   commentEvents: LifecycleEvent[];
+  docEvents: LifecycleEvent[];
 }
 
 /** Lifecycle events grouped under a single commit. */
@@ -84,6 +85,7 @@ export interface ReportSummary {
   totalEvents: number;
   codeEvents: number;
   commentEvents: number;
+  docEvents: number;
 }
 
 /** Complete report payload consumed by the JSON and terminal formatters. */

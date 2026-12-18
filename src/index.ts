@@ -43,7 +43,7 @@ export function buildProgram(): Command {
     )
     .option(
       '--code-only',
-      'Hide comment-only matches and show only code lifecycle events',
+      'Hide comment/doc matches and show only code lifecycle events',
       false,
     )
     .option(

@@ -22,7 +22,8 @@ type LexState =
   | 'SINGLE_QUOTE'
   | 'DOUBLE_QUOTE'
   | 'TEMPLATE'
-  | 'BLOCK_COMMENT';
+  | 'BLOCK_COMMENT'
+  | 'HTML_COMMENT';
 
 /** How `#` is interpreted for a given file type. */
 type HashMode = 'always' | 'shebang-only' | 'heuristic';
@@ -48,6 +49,8 @@ const SHEBANG_ONLY_EXTS = new Set([
 const REGEX_LITERAL_EXTS = new Set([
   '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs',
 ]);
+
+const HTML_COMMENT_EXTS = new Set(['.html', '.htm', '.xml', '.svg', '.xhtml']);
 
 const REGEX_PRECEDING_CHARS = new Set([
   '(', '[', '{', '}', ',', ';', ':', '=', '!', '&', '|', '?', '+', '-',
@@ -77,6 +80,12 @@ function supportsRegexLiteral(filePath?: string): boolean {
   if (!filePath) return true;
   const ext = path.extname(filePath).toLowerCase();
   return REGEX_LITERAL_EXTS.has(ext);
+}
+
+function supportsHtmlComments(filePath?: string): boolean {
+  if (!filePath) return false;
+  const ext = path.extname(filePath).toLowerCase();
+  return HTML_COMMENT_EXTS.has(ext);
 }
 
 /** Detects a line-continuation backslash (an odd number of trailing `\`). */
@@ -110,6 +119,7 @@ export function splitCodeAndComments(
 ): ClassifiedContent {
   const hashMode = getHashMode(filePath);
   const allowRegexLiterals = supportsRegexLiteral(filePath);
+  const allowHtmlComments = supportsHtmlComments(filePath);
   const lines = content.split(/\r?\n/);
 
   const codeLines: string[] = [];
@@ -137,6 +147,21 @@ export function splitCodeAndComments(
           i += 2;
           state = 'CODE';
           // Separate code on either side of the comment so tokens do not merge.
+          if (codeOut.length > 0 && !/\s$/.test(codeOut)) {
+            codeOut += ' ';
+          }
+          continue;
+        }
+        commentOut += ch;
+        i += 1;
+        continue;
+      }
+
+      if (state === 'HTML_COMMENT') {
+        if (ch === '-' && next === '-' && line[i + 2] === '>') {
+          commentOut += '-->';
+          i += 3;
+          state = 'CODE';
           if (codeOut.length > 0 && !/\s$/.test(codeOut)) {
             codeOut += ' ';
           }
@@ -211,6 +236,13 @@ export function splitCodeAndComments(
         continue;
       }
       // state === 'CODE'
+      if (allowHtmlComments && ch === '<' && next === '!' && line.slice(i, i + 4) === '<!--') {
+        commentOut += '<!--';
+        state = 'HTML_COMMENT';
+        i += 4;
+        continue;
+      }
+
       // A line comment consumes the rest of this physical line.
       if (ch === '/' && next === '/') {
         commentOut += line.slice(i);

@@ -314,3 +314,73 @@ describe('git-pickaxe-report integration', () => {
     assert.equal(parsed.files[0].codeEvents[0].commit.release, 'v1.0.0');
   });
 });
+
+
+describe('git-pickaxe-report DOC and binary handling', () => {
+  let repoDir: string;
+
+  before(async () => {
+    repoDir = mkdtempSync(path.join(tmpdir(), 'gpr-docbin-'));
+    await git(repoDir, ['init', '-b', 'main']);
+  });
+
+  after(() => {
+    if (repoDir) {
+      rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('classifies .md matches as DOC', async () => {
+    writeFileSync(path.join(repoDir, 'README.md'), '# Project\n\ncalculateTax docs\n', 'utf8');
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'docs: add readme'], {
+      GIT_AUTHOR_DATE: '2025-01-01T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-01-01T10:00:00Z',
+    });
+
+    const report = await generatePickaxeReport('calculateTax', makeOptions({ cwd: repoDir }));
+    const md = report.files.find((f) => f.file === 'README.md');
+    assert.ok(md);
+    assert.equal(md.codeEvents.length, 0);
+    assert.equal(md.commentEvents.length, 0);
+    assert.equal(md.docEvents.length, 1);
+    assert.equal(md.docEvents[0].category, 'DOC');
+    assert.equal(md.docEvents[0].action, 'Mentioned');
+    assert.equal(report.summary.docEvents, 1);
+  });
+
+  it('classifies .xml comments as COMMENT and tags as CODE', async () => {
+    writeFileSync(
+      path.join(repoDir, 'config.xml'),
+      '<!-- calculateTax note -->\n<config>calculateTax</config>\n',
+      'utf8',
+    );
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'feat: add xml config'], {
+      GIT_AUTHOR_DATE: '2025-01-02T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-01-02T10:00:00Z',
+    });
+
+    const report = await generatePickaxeReport('calculateTax', makeOptions({ cwd: repoDir, all: true }));
+    const xml = report.files.find((f) => f.file === 'config.xml');
+    assert.ok(xml);
+    assert.ok(xml.codeEvents.some((e) => e.category === 'CODE'));
+    assert.ok(xml.commentEvents.some((e) => e.category === 'COMMENT'));
+    assert.equal(xml.docEvents.length, 0);
+  });
+
+  it('skips binary/NUL-byte files without errors', async () => {
+    writeFileSync(path.join(repoDir, 'blob.bin'), Buffer.from([0x00, 0x01, 0x02, 0x63, 0x61, 0x6c])); // contains NUL
+    writeFileSync(path.join(repoDir, 'image.png'), 'calculateTax'); // known binary extension
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'chore: add binary files'], {
+      GIT_AUTHOR_DATE: '2025-01-03T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-01-03T10:00:00Z',
+    });
+
+    const report = await generatePickaxeReport('calculateTax', makeOptions({ cwd: repoDir }));
+    // no throw is the main assertion; binary files should not produce events
+    assert.equal(report.files.find((f) => f.file === 'blob.bin'), undefined);
+    assert.equal(report.files.find((f) => f.file === 'image.png'), undefined);
+  });
+});

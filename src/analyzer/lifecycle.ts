@@ -4,11 +4,13 @@
  * and tracking first introduction, last removal, and first mention per file.
  */
 
+import path from 'node:path';
 import {
   CandidateCommit,
   CliOptions,
   CommitInfo,
   CommitReport,
+  EventCategory,
   FileReport,
   LifecycleEvent,
 } from '../types.js';
@@ -16,6 +18,31 @@ import { MetadataResolver } from '../git/metadata.js';
 import { getFileContentAtRef } from '../git/pickaxe.js';
 import { splitCodeAndComments } from './lexer.js';
 import { createQueryMatcher } from './matcher.js';
+
+const DOC_EXTENSIONS = new Set([
+  '.md',
+  '.mdx',
+  '.markdown',
+  '.rst',
+  '.txt',
+  '.adoc',
+  '.asciidoc',
+]);
+
+const DOC_BASENAMES = new Set([
+  'readme',
+  'changelog',
+  'license',
+  'contributing',
+  'authors',
+]);
+
+function isDocFile(filePath: string): boolean {
+  const base = path.basename(filePath).toLowerCase();
+  const ext = path.extname(base);
+  if (DOC_EXTENSIONS.has(ext)) return true;
+  return !ext && DOC_BASENAMES.has(base);
+}
 
 /** Accumulated per-file history as candidate commits are traversed in order. */
 interface FileHistoryState {
@@ -25,6 +52,8 @@ interface FileHistoryState {
   allCodeEvents: LifecycleEvent[];
   commentFirstMention: LifecycleEvent | null;
   allCommentEvents: LifecycleEvent[];
+  docFirstMention: LifecycleEvent | null;
+  allDocEvents: LifecycleEvent[];
 }
 
 /**
@@ -56,6 +85,8 @@ export async function buildLifecycleReport(
         allCodeEvents: [],
         commentFirstMention: null,
         allCommentEvents: [],
+        docFirstMention: null,
+        allDocEvents: [],
       };
       fileStates.set(filePath, state);
     }
@@ -85,22 +116,39 @@ export async function buildLifecycleReport(
         continue;
       }
 
-      const beforeSplit = splitCodeAndComments(
-        beforeBlob.content,
-        fileChange.oldPath,
-      );
-      const afterSplit = splitCodeAndComments(afterBlob.content, targetPath);
+      const docFile = isDocFile(targetPath);
+      let beforeCode = 0;
+      let afterCode = 0;
+      let codeDelta = 0;
+      let beforeComment = 0;
+      let afterComment = 0;
+      let commentDelta = 0;
+      let beforeDoc = 0;
+      let afterDoc = 0;
+      let docDelta = 0;
 
-      // Recount on classified text: a pickaxe hit can leave both counts unchanged.
-      const beforeCode = matcher.count(beforeSplit.codeText);
-      const afterCode = matcher.count(afterSplit.codeText);
-      const codeDelta = afterCode - beforeCode;
+      if (docFile) {
+        beforeDoc = beforeBlob.exists ? matcher.count(beforeBlob.content) : 0;
+        afterDoc = afterBlob.exists ? matcher.count(afterBlob.content) : 0;
+        docDelta = afterDoc - beforeDoc;
+      } else {
+        const beforeSplit = splitCodeAndComments(
+          beforeBlob.content,
+          fileChange.oldPath,
+        );
+        const afterSplit = splitCodeAndComments(afterBlob.content, targetPath);
 
-      const beforeComment = matcher.count(beforeSplit.commentText);
-      const afterComment = matcher.count(afterSplit.commentText);
-      const commentDelta = afterComment - beforeComment;
+        // Recount on classified text: a pickaxe hit can leave both counts unchanged.
+        beforeCode = matcher.count(beforeSplit.codeText);
+        afterCode = matcher.count(afterSplit.codeText);
+        codeDelta = afterCode - beforeCode;
 
-      if (codeDelta === 0 && commentDelta === 0) {
+        beforeComment = matcher.count(beforeSplit.commentText);
+        afterComment = matcher.count(afterSplit.commentText);
+        commentDelta = afterComment - beforeComment;
+      }
+
+      if (codeDelta === 0 && commentDelta === 0 && docDelta === 0) {
         continue;
       }
 
@@ -180,6 +228,33 @@ export async function buildLifecycleReport(
           state.commentFirstMention = { ...event, action: 'Mentioned' };
         }
       }
+
+      if (docDelta !== 0 && !options.codeOnly) {
+        const action =
+          beforeDoc === 0 && afterDoc > 0
+            ? 'Mentioned'
+            : beforeDoc > 0 && afterDoc === 0
+              ? 'Removed'
+              : 'Modified';
+
+        const event: LifecycleEvent = {
+          category: 'DOC',
+          action,
+          file: targetPath,
+          commit: commitInfo,
+          beforeCount: beforeDoc,
+          afterCount: afterDoc,
+          delta: docDelta,
+        };
+
+        state.allDocEvents.push(event);
+        if (
+          !state.docFirstMention &&
+          ((beforeDoc === 0 && afterDoc > 0) || docDelta > 0)
+        ) {
+          state.docFirstMention = { ...event, action: 'Mentioned' };
+        }
+      }
     }
   }
 
@@ -198,12 +273,14 @@ export async function buildLifecycleReport(
   for (const [file, state] of fileStates.entries()) {
     let codeEvents: LifecycleEvent[] = [];
     let commentEvents: LifecycleEvent[] = [];
+    let docEvents: LifecycleEvent[] = [];
 
     // The default view keeps only first introduction, latest removal and
     // first mention; --all retains every recorded transition.
     if (options.all) {
       codeEvents = state.allCodeEvents;
       commentEvents = options.codeOnly ? [] : state.allCommentEvents;
+      docEvents = options.codeOnly ? [] : state.allDocEvents;
     } else {
       if (state.codeFirstIntro) {
         codeEvents.push(state.codeFirstIntro);
@@ -219,9 +296,16 @@ export async function buildLifecycleReport(
       if (!options.codeOnly && state.commentFirstMention) {
         commentEvents.push(state.commentFirstMention);
       }
+      if (!options.codeOnly && state.docFirstMention) {
+        docEvents.push(state.docFirstMention);
+      }
     }
 
-    if (codeEvents.length === 0 && commentEvents.length === 0) {
+    if (
+      codeEvents.length === 0 &&
+      commentEvents.length === 0 &&
+      docEvents.length === 0
+    ) {
       continue;
     }
 
@@ -229,22 +313,30 @@ export async function buildLifecycleReport(
       file,
       codeEvents,
       commentEvents,
+      docEvents,
     });
 
     // Index only events selected for the file view so both groupings agree.
     for (const ev of codeEvents) recordForCommitView(ev);
     for (const ev of commentEvents) recordForCommitView(ev);
+    for (const ev of docEvents) recordForCommitView(ev);
   }
 
   files.sort((a, b) => a.file.localeCompare(b.file));
 
   const commits: CommitReport[] = [];
+  const categoryRank = (category: EventCategory): number => {
+    if (category === 'CODE') return 0;
+    if (category === 'COMMENT') return 1;
+    return 2;
+  };
+
   for (const hash of commitOrder) {
     const events = eventsByCommit.get(hash);
     if (!events || events.length === 0) continue;
     events.sort((a, b) => {
       if (a.category !== b.category) {
-        return a.category === 'CODE' ? -1 : 1;
+        return categoryRank(a.category) - categoryRank(b.category);
       }
       return a.file.localeCompare(b.file);
     });

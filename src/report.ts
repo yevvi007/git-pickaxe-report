@@ -79,6 +79,7 @@ export async function generatePickaxeReport(
         totalEvents: 0,
         codeEvents: 0,
         commentEvents: 0,
+        docEvents: 0,
       },
       files: [],
       commits: [],
@@ -105,9 +106,11 @@ export async function generatePickaxeReport(
   // Counts reflect only the events selected for the final report.
   let codeEvents = 0;
   let commentEvents = 0;
+  let docEvents = 0;
   for (const f of files) {
     codeEvents += f.codeEvents.length;
     commentEvents += f.commentEvents.length;
+    docEvents += f.docEvents.length;
   }
 
   return {
@@ -124,9 +127,10 @@ export async function generatePickaxeReport(
     },
     summary: {
       totalFiles: files.length,
-      totalEvents: codeEvents + commentEvents,
+      totalEvents: codeEvents + commentEvents + docEvents,
       codeEvents,
       commentEvents,
+      docEvents,
     },
     files,
     commits,

@@ -3,9 +3,9 @@ import pc from 'picocolors';
 import { CommitInfo, LifecycleEvent, PickaxeReport } from '../types.js';
 
 function formatCategoryTag(category: LifecycleEvent['category']): string {
-  return category === 'CODE'
-    ? pc.cyan('[CODE]')
-    : pc.yellow('[COMMENT]');
+  if (category === 'CODE') return pc.cyan('[CODE]');
+  if (category === 'COMMENT') return pc.yellow('[COMMENT]');
+  return pc.green('[DOC]');
 }
 
 function formatActionLabel(event: LifecycleEvent): string {
@@ -15,6 +15,11 @@ function formatActionLabel(event: LifecycleEvent): string {
     if (event.action === 'Introduced') return pc.green(padded);
     if (event.action === 'Removed') return pc.red(padded);
     return pc.blue(padded);
+  }
+  if (event.category === 'DOC') {
+    if (event.action === 'Mentioned') return pc.green(base);
+    if (event.action === 'Removed') return pc.red(base);
+    return pc.blue(base);
   }
   if (event.action === 'Mentioned') return pc.magenta(base);
   if (event.action === 'Removed') return pc.red(base);
@@ -66,6 +71,7 @@ function renderSummaryTable(report: PickaxeReport): string {
       pc.bold('Files'),
       pc.bold('Code Events'),
       pc.bold('Comment Mentions'),
+      pc.bold('Doc Mentions'),
     ],
     style: { head: [], border: ['dim'] },
   });
@@ -80,6 +86,7 @@ function renderSummaryTable(report: PickaxeReport): string {
     String(report.summary.totalFiles),
     String(report.summary.codeEvents),
     String(report.summary.commentEvents),
+    String(report.summary.docEvents),
   ]);
 
   return table.toString();
@@ -122,7 +129,11 @@ export function formatTerminalReport(report: PickaxeReport): string {
 
       for (const ev of events) {
         const typeStr =
-          ev.category === 'CODE' ? pc.cyan('CODE') : pc.yellow('COMMENT');
+          ev.category === 'CODE'
+            ? pc.cyan('CODE')
+            : ev.category === 'COMMENT'
+              ? pc.yellow('COMMENT')
+              : pc.green('DOC');
         const actionStr =
           ev.action === 'Introduced'
             ? pc.green(ev.action)
@@ -151,6 +162,11 @@ export function formatTerminalReport(report: PickaxeReport): string {
         );
       }
       for (const ev of fileReport.commentEvents) {
+        lines.push(
+          ...formatEventLines(ev, report.options.allBranches, report.options.all),
+        );
+      }
+      for (const ev of fileReport.docEvents) {
         lines.push(
           ...formatEventLines(ev, report.options.allBranches, report.options.all),
         );

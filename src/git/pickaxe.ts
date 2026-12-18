@@ -4,8 +4,52 @@
  * file snapshots at arbitrary refs for before/after analysis.
  */
 
+import path from 'node:path';
 import { CandidateCommit, CliOptions, FileChange } from '../types.js';
 import { execGitBuffer } from './runner.js';
+
+const BINARY_EXTENSIONS = new Set([
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.pdf',
+  '.zip',
+  '.tar',
+  '.gz',
+  '.7z',
+  '.jar',
+  '.exe',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.wasm',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.ico',
+  '.mp4',
+  '.mp3',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.sqlite',
+  '.db',
+  '.bin',
+]);
+
+function isKnownBinaryFile(filePath: string): boolean {
+  return BINARY_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+}
+
+function decodeUtf16Le(buf: Buffer): string {
+  // Node's utf16le decoder tolerates an omitted/extra final byte.
+  return buf.subarray(2).toString('utf16le');
+}
 
 const COMMIT_MARKER = '__GPR_COMMIT__';
 const FILES_MARKER = '__GPR_FILES__';
@@ -162,8 +206,14 @@ export async function getFileContentAtRef(
 ): Promise<FileBlobResult> {
   try {
     const buf = await execGitBuffer(['show', `${ref}:${filePath}`], cwd);
-    // Treat files containing NUL bytes in the first 8KB (or anywhere) as binary
-    const sample = buf.subarray(0, Math.min(buf.length, 8192));
+    if (isKnownBinaryFile(filePath)) {
+      return { exists: true, isBinary: true, content: '' };
+    }
+    if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+      return { exists: true, isBinary: false, content: decodeUtf16Le(buf) };
+    }
+    // Match Git's buffer_is_binary() heuristic: NUL in the first 8000 bytes.
+    const sample = buf.subarray(0, Math.min(buf.length, 8000));
     if (sample.includes(0)) {
       return { exists: true, isBinary: true, content: '' };
     }
