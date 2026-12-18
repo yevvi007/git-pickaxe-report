@@ -32,6 +32,16 @@ function formatDeltaSuffix(event: LifecycleEvent, showAll: boolean): string {
   return pc.dim(` (${sign}, count: ${event.beforeCount} -> ${event.afterCount})`);
 }
 
+function displayHash(commit: CommitInfo, fullHash: boolean): string {
+  return fullHash ? commit.hash : commit.shortHash;
+}
+
+function formatLines(lines: number[]): string {
+  if (lines.length <= 10) return lines.join(', ');
+  const shown = lines.slice(0, 10).join(', ');
+  return `${shown} ... (+${lines.length - 10} more)`;
+}
+
 function formatReleaseLine(
   commit: CommitInfo,
   includeBranches: boolean,
@@ -53,14 +63,20 @@ function formatEventLines(
   event: LifecycleEvent,
   includeBranches: boolean,
   showAll: boolean,
+  showLineNumbers: boolean,
+  fullHash: boolean,
 ): string[] {
   const { commit } = event;
   const tag = formatCategoryTag(event.category);
   const action = formatActionLabel(event);
   const deltaSuffix = formatDeltaSuffix(event, showAll);
-  const header = `  ${tag} ${action} ${pc.yellow(commit.shortHash)} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"${deltaSuffix}`;
+  const header = `  ${tag} ${action} ${pc.yellow(displayHash(commit, fullHash))} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"${deltaSuffix}`;
   const meta = formatReleaseLine(commit, includeBranches);
-  return [header, meta];
+  const lines: string[] = [header, meta];
+  if (showLineNumbers && event.lines.length > 0) {
+    lines.push(`         ${pc.dim('Line #s:')} ${formatLines(event.lines)}`);
+  }
+  return lines;
 }
 
 function renderSummaryTable(report: PickaxeReport): string {
@@ -113,17 +129,21 @@ export function formatTerminalReport(report: PickaxeReport): string {
     for (const commitGroup of report.commits) {
       const { commit, events } = commitGroup;
       lines.push(
-        `${pc.bold(pc.yellow(commit.shortHash))} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"`,
+        `${pc.bold(pc.yellow(displayHash(commit, report.options.fullHash)))} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"`,
       );
       lines.push(formatReleaseLine(commit, report.options.allBranches, '  '));
 
+      const head = [
+        pc.bold('Type'),
+        pc.bold('Event'),
+        pc.bold('File'),
+        pc.bold('Count'),
+      ];
+      if (report.options.lineNumbers) {
+        head.push(pc.bold('Line #s'));
+      }
       const table = new Table({
-        head: [
-          pc.bold('Type'),
-          pc.bold('Event'),
-          pc.bold('File'),
-          pc.bold('Count'),
-        ],
+        head,
         style: { head: [], border: ['dim'] },
       });
 
@@ -142,12 +162,16 @@ export function formatTerminalReport(report: PickaxeReport): string {
               : ev.action === 'Mentioned'
                 ? pc.magenta(ev.action)
                 : pc.blue(ev.action);
-        table.push([
+        const row = [
           typeStr,
           actionStr,
           ev.file,
           `${ev.beforeCount} -> ${ev.afterCount}`,
-        ]);
+        ];
+        if (report.options.lineNumbers) {
+          row.push(formatLines(ev.lines));
+        }
+        table.push(row);
       }
 
       lines.push(table.toString());
@@ -158,17 +182,35 @@ export function formatTerminalReport(report: PickaxeReport): string {
       lines.push(`${pc.bold('File:')} ${pc.underline(fileReport.file)}`);
       for (const ev of fileReport.codeEvents) {
         lines.push(
-          ...formatEventLines(ev, report.options.allBranches, report.options.all),
+          ...formatEventLines(
+            ev,
+            report.options.allBranches,
+            report.options.all,
+            report.options.lineNumbers,
+            report.options.fullHash,
+          ),
         );
       }
       for (const ev of fileReport.commentEvents) {
         lines.push(
-          ...formatEventLines(ev, report.options.allBranches, report.options.all),
+          ...formatEventLines(
+            ev,
+            report.options.allBranches,
+            report.options.all,
+            report.options.lineNumbers,
+            report.options.fullHash,
+          ),
         );
       }
       for (const ev of fileReport.docEvents) {
         lines.push(
-          ...formatEventLines(ev, report.options.allBranches, report.options.all),
+          ...formatEventLines(
+            ev,
+            report.options.allBranches,
+            report.options.all,
+            report.options.lineNumbers,
+            report.options.fullHash,
+          ),
         );
       }
       lines.push('');

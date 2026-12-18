@@ -126,11 +126,19 @@ export async function buildLifecycleReport(
       let beforeDoc = 0;
       let afterDoc = 0;
       let docDelta = 0;
+      let codeLines: number[] = [];
+      let commentLines: number[] = [];
+      let docLines: number[] = [];
 
       if (docFile) {
-        beforeDoc = beforeBlob.exists ? matcher.count(beforeBlob.content) : 0;
-        afterDoc = afterBlob.exists ? matcher.count(afterBlob.content) : 0;
+        const beforeText = beforeBlob.exists ? beforeBlob.content : '';
+        const afterText = afterBlob.exists ? afterBlob.content : '';
+        beforeDoc = matcher.count(beforeText);
+        afterDoc = matcher.count(afterText);
         docDelta = afterDoc - beforeDoc;
+        if (docDelta !== 0) {
+          docLines = afterDoc > 0 ? matcher.lines(afterText) : matcher.lines(beforeText);
+        }
       } else {
         const beforeSplit = splitCodeAndComments(
           beforeBlob.content,
@@ -142,10 +150,22 @@ export async function buildLifecycleReport(
         beforeCode = matcher.count(beforeSplit.codeText);
         afterCode = matcher.count(afterSplit.codeText);
         codeDelta = afterCode - beforeCode;
+        if (codeDelta !== 0) {
+          codeLines =
+            afterCode > 0
+              ? matcher.lines(afterSplit.codeText)
+              : matcher.lines(beforeSplit.codeText);
+        }
 
         beforeComment = matcher.count(beforeSplit.commentText);
         afterComment = matcher.count(afterSplit.commentText);
         commentDelta = afterComment - beforeComment;
+        if (commentDelta !== 0) {
+          commentLines =
+            afterComment > 0
+              ? matcher.lines(afterSplit.commentText)
+              : matcher.lines(beforeSplit.commentText);
+        }
       }
 
       if (codeDelta === 0 && commentDelta === 0 && docDelta === 0) {
@@ -185,6 +205,7 @@ export async function buildLifecycleReport(
           beforeCount: beforeCode,
           afterCount: afterCode,
           delta: codeDelta,
+          lines: codeLines,
         };
 
         state.allCodeEvents.push(event);
@@ -218,6 +239,7 @@ export async function buildLifecycleReport(
           beforeCount: beforeComment,
           afterCount: afterComment,
           delta: commentDelta,
+          lines: commentLines,
         };
 
         state.allCommentEvents.push(event);
@@ -245,6 +267,7 @@ export async function buildLifecycleReport(
           beforeCount: beforeDoc,
           afterCount: afterDoc,
           delta: docDelta,
+          lines: docLines,
         };
 
         state.allDocEvents.push(event);

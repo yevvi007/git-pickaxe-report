@@ -12,6 +12,8 @@ export interface CliOptions {
   all: boolean;
   groupBy: GroupByMode;
   json: boolean;
+  lineNumbers: boolean;
+  fullHash: boolean;
   /** Repository root; defaults to the process working directory. */
   cwd?: string;
 }
@@ -63,6 +65,8 @@ export interface LifecycleEvent {
   afterCount: number;
   /** Signed change in the occurrence count (`afterCount - beforeCount`). */
   delta: number;
+  /** 1-based source line numbers where the query matched for this event. */
+  lines: number[];
 }
 
 /** Lifecycle events for a single file, split by category. */
@@ -100,6 +104,8 @@ export interface PickaxeReport {
     codeOnly: boolean;
     all: boolean;
     groupBy: GroupByMode;
+    lineNumbers: boolean;
+    fullHash: boolean;
   };
   summary: ReportSummary;
   files: FileReport[];

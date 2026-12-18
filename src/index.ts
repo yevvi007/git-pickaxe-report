@@ -53,8 +53,18 @@ export function buildProgram(): Command {
     )
     .option(
       '--group-by <mode>',
-      'Group output by "file" (default) or "commit"',
-      'file',
+      'Group output by "commit" (default) or "file"',
+      'commit',
+    )
+    .option(
+      '--line-numbers',
+      'Show 1-based line numbers for matched occurrences',
+      false,
+    )
+    .option(
+      '--full-hash',
+      'Show full 40-character commit hashes instead of short hashes',
+      false,
     )
     .option('--json', 'Output structured JSON for scripting', false)
     .action(async (query: string, rawOpts: Record<string, unknown>) => {
@@ -66,8 +76,10 @@ export function buildProgram(): Command {
         path: rawOpts.path as string | undefined,
         codeOnly: Boolean(rawOpts.codeOnly),
         all: Boolean(rawOpts.all),
-        groupBy: (rawOpts.groupBy as GroupByMode) ?? 'file',
+        groupBy: (rawOpts.groupBy as GroupByMode) ?? 'commit',
         json: Boolean(rawOpts.json),
+        lineNumbers: Boolean(rawOpts.lineNumbers),
+        fullHash: Boolean(rawOpts.fullHash),
       };
 
       try {

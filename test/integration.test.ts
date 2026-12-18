@@ -22,8 +22,10 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     regex: false,
     codeOnly: false,
     all: false,
-    groupBy: 'file',
+    groupBy: 'commit',
     json: false,
+    lineNumbers: false,
+    fullHash: false,
     ...overrides,
   };
 }
@@ -197,7 +199,7 @@ describe('git-pickaxe-report integration', () => {
   it('distinguishes multi-line comment mentions (v0.9.0) from code intro (v1.0.0) and removal (v2.0.0)', async () => {
     const report = await generatePickaxeReport(
       'calculateTax',
-      makeOptions({ cwd: repoDir }),
+      makeOptions({ cwd: repoDir, groupBy: 'file' }),
     );
 
     assert.equal(report.files.length, 1);
@@ -270,7 +272,7 @@ describe('git-pickaxe-report integration', () => {
     assert.match(terminal, /\| Branches: .*feature\/async-fetch/);
   });
 
-  it('supports -i case-insensitivity, --regex, --path glob, and --group-by commit', async () => {
+  it('supports -i case-insensitivity, --regex, --path glob, and --group-by file', async () => {
     const icaseReport = await generatePickaxeReport(
       'calculatetax',
       makeOptions({
@@ -289,29 +291,65 @@ describe('git-pickaxe-report integration', () => {
         cwd: repoDir,
         regex: true,
         allBranches: true,
-        groupBy: 'commit',
+        groupBy: 'file',
       }),
     );
     assert.equal(regexReport.commits.length, 1);
     assert.equal(regexReport.commits[0].events[0].file, 'src/api.ts');
     assert.equal(regexReport.commits[0].events[0].action, 'Introduced');
 
-    const commitTerminal = stripAnsi(formatTerminalReport(regexReport));
-    assert.match(commitTerminal, /src\/api\.ts/);
-    assert.match(commitTerminal, /Branches:/);
+    const fileTerminal = stripAnsi(formatTerminalReport(regexReport));
+    assert.match(fileTerminal, /File: src\/api\.ts/);
+    assert.match(fileTerminal, /Branches:/);
   });
 
   it('executes compiled CLI binary cleanly with --json', async () => {
     const binPath = path.resolve(process.cwd(), 'dist', 'index.js');
     const { stdout } = await execFileAsync(
       process.execPath,
-      [binPath, 'calculateTax', '--json'],
+      [binPath, 'calculateTax', '--json', '--group-by', 'file'],
       { cwd: repoDir },
     );
     const parsed = JSON.parse(stdout);
     assert.equal(parsed.query, 'calculateTax');
     assert.equal(parsed.summary.totalFiles, 1);
     assert.equal(parsed.files[0].codeEvents[0].commit.release, 'v1.0.0');
+    assert.equal(parsed.options.groupBy, 'file');
+  });
+
+  it('supports --line-numbers and --full-hash in JSON and terminal output', async () => {
+    const report = await generatePickaxeReport(
+      'calculateTax',
+      makeOptions({ cwd: repoDir, lineNumbers: true, fullHash: true, groupBy: 'file' }),
+    );
+    const intro = report.files[0].codeEvents[0];
+    assert.match(intro.commit.hash, /^[0-9a-f]{40}$/);
+    assert.equal(intro.commit.shortHash.length < intro.commit.hash.length, true);
+    assert.deepEqual(intro.lines, [7]);
+
+    const json = JSON.parse(
+      (
+        await execFileAsync(
+          process.execPath,
+          [path.resolve(process.cwd(), 'dist', 'index.js'), 'calculateTax', '--json', '--group-by', 'file'],
+          { cwd: repoDir },
+        )
+      ).stdout,
+    );
+    assert.ok(Array.isArray(json.files[0].codeEvents[0].lines));
+    assert.match(json.files[0].codeEvents[0].commit.hash, /^[0-9a-f]{40}$/);
+    assert.ok(json.files[0].codeEvents[0].commit.shortHash.length > 0);
+
+    const terminal = stripAnsi(
+      formatTerminalReport(
+        await generatePickaxeReport(
+          'calculateTax',
+          makeOptions({ cwd: repoDir, lineNumbers: true, fullHash: true, groupBy: 'file' }),
+        ),
+      ),
+    );
+    assert.match(terminal, /Line #s: 7/);
+    assert.match(terminal, /\b[0-9a-f]{40}\b/);
   });
 });
 

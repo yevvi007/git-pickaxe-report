@@ -73,6 +73,8 @@ export async function generatePickaxeReport(
         codeOnly: options.codeOnly,
         all: options.all,
         groupBy: options.groupBy,
+        lineNumbers: options.lineNumbers,
+        fullHash: options.fullHash,
       },
       summary: {
         totalFiles: 0,
@@ -124,6 +126,8 @@ export async function generatePickaxeReport(
       codeOnly: options.codeOnly,
       all: options.all,
       groupBy: options.groupBy,
+      lineNumbers: options.lineNumbers,
+      fullHash: options.fullHash,
     },
     summary: {
       totalFiles: files.length,
