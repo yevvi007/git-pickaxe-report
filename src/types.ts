@@ -119,3 +119,39 @@ export interface PickaxeReport {
   files: FileReport[];
   commits: CommitReport[];
 }
+
+/** Commit-grouped JSON event omits the redundant parent commit. */
+export type JsonCommitEvent = Omit<LifecycleEvent, 'commit'>;
+
+/** File-grouped JSON event omits the redundant parent file. */
+export type JsonFileEvent = Omit<LifecycleEvent, 'file'>;
+
+export interface JsonFileReport {
+  file: string;
+  codeEvents: JsonFileEvent[];
+  commentEvents: JsonFileEvent[];
+  docEvents: JsonFileEvent[];
+}
+
+export interface JsonCommitReport {
+  commit: CommitInfo;
+  events: JsonCommitEvent[];
+}
+
+interface JsonPickaxeReportBase {
+  query: string;
+  options: PickaxeReport['options'];
+  summary: ReportSummary;
+}
+
+/** JSON output when grouped by commit (default): includes commits, omits files. */
+export interface JsonPickaxeReportByCommit extends JsonPickaxeReportBase {
+  commits: JsonCommitReport[];
+}
+
+/** JSON output when grouped by file: includes files, omits commits. */
+export interface JsonPickaxeReportByFile extends JsonPickaxeReportBase {
+  files: JsonFileReport[];
+}
+
+export type JsonPickaxeReport = JsonPickaxeReportByCommit | JsonPickaxeReportByFile;

@@ -314,8 +314,13 @@ describe('git-pickaxe-report integration', () => {
     const parsed = JSON.parse(stdout);
     assert.equal(parsed.query, 'calculateTax');
     assert.equal(parsed.summary.totalFiles, 1);
-    assert.equal(parsed.files[0].codeEvents[0].commit.release, 'v1.0.0');
     assert.equal(parsed.options.groupBy, 'file');
+    assert.ok(Array.isArray(parsed.files));
+    assert.equal('commits' in parsed, false);
+    const event = parsed.files[0].codeEvents[0];
+    assert.equal(event.commit.release, 'v1.0.0');
+    assert.equal('file' in event, false);
+    assert.equal(event.commit.subject, 'feat: add tax calculator');
   });
 
   it('supports --max-commits truncation and --max-commits 0', async () => {
@@ -340,8 +345,14 @@ describe('git-pickaxe-report integration', () => {
       { cwd: repoDir },
     );
     const parsed = JSON.parse(limitedCli.stdout);
+    assert.equal(parsed.options.groupBy, 'commit');
+    assert.ok(Array.isArray(parsed.commits));
+    assert.equal('files' in parsed, false);
     assert.equal(parsed.commits.length, 1);
     assert.equal(parsed.options.maxCommits, 1);
+    const event = parsed.commits[0].events[0];
+    assert.equal('commit' in event, false);
+    assert.equal(event.file, 'src/billing/tax.ts');
     assert.equal(limitedCli.stderr, '');
 
     const noticeCli = await execFileAsync(
