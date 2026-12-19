@@ -47,6 +47,12 @@ export async function generatePickaxeReport(
     );
   }
 
+  if (!Number.isInteger(options.maxCommits) || options.maxCommits < 0) {
+    throw new ValidationError(
+      `Invalid --max-commits value "${options.maxCommits}". Expected a non-negative integer (0 means unlimited).`,
+    );
+  }
+
   if (options.regex) {
     try {
       new RegExp(query);
@@ -75,6 +81,7 @@ export async function generatePickaxeReport(
         groupBy: options.groupBy,
         lineNumbers: options.lineNumbers,
         fullHash: options.fullHash,
+        maxCommits: options.maxCommits,
       },
       summary: {
         totalFiles: 0,
@@ -99,11 +106,39 @@ export async function generatePickaxeReport(
 
   const normalizedOptions: CliOptions = { ...options, cwd };
   const candidates = await findCandidateCommits(query, normalizedOptions);
-  const { files, commits } = await buildLifecycleReport(
-    query,
-    candidates,
-    normalizedOptions,
-  );
+  let scopedCandidates = candidates;
+  if (options.maxCommits > 0 && candidates.length > options.maxCommits) {
+    scopedCandidates = candidates.slice(-options.maxCommits);
+    if (!options.json) {
+      process.stderr.write(
+        `Matched ${candidates.length} commits; analyzing the ${scopedCandidates.length} most recent. Pass --max-commits 0 to scan all.\n`,
+      );
+    }
+  }
+
+  const showProgress = !options.json && Boolean(process.stderr.isTTY);
+  const clearProgress = () => {
+    if (!showProgress) return;
+    process.stderr.write('\r\x1b[2K');
+  };
+  const onProgress = showProgress
+    ? (current: number, total: number) => {
+        process.stderr.write(`\r\x1b[2KAnalyzing commits (${current}/${total})...`);
+      }
+    : undefined;
+
+  let files: PickaxeReport['files'];
+  let commits: PickaxeReport['commits'];
+  try {
+    ({ files, commits } = await buildLifecycleReport(
+      query,
+      scopedCandidates,
+      normalizedOptions,
+      onProgress,
+    ));
+  } finally {
+    clearProgress();
+  }
 
   // Counts reflect only the events selected for the final report.
   let codeEvents = 0;
@@ -128,6 +163,7 @@ export async function generatePickaxeReport(
       groupBy: options.groupBy,
       lineNumbers: options.lineNumbers,
       fullHash: options.fullHash,
+      maxCommits: options.maxCommits,
     },
     summary: {
       totalFiles: files.length,

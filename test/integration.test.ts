@@ -26,6 +26,7 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     json: false,
     lineNumbers: false,
     fullHash: false,
+    maxCommits: 100,
     ...overrides,
   };
 }
@@ -315,6 +316,43 @@ describe('git-pickaxe-report integration', () => {
     assert.equal(parsed.summary.totalFiles, 1);
     assert.equal(parsed.files[0].codeEvents[0].commit.release, 'v1.0.0');
     assert.equal(parsed.options.groupBy, 'file');
+  });
+
+  it('supports --max-commits truncation and --max-commits 0', async () => {
+    const limited = await generatePickaxeReport(
+      'calculateTax',
+      makeOptions({ cwd: repoDir, maxCommits: 1, codeOnly: true, all: true }),
+    );
+    assert.equal(limited.commits.length, 1);
+    assert.equal(limited.commits[0].events[0].commit.release, 'v2.0.0');
+
+    const unlimited = await generatePickaxeReport(
+      'calculateTax',
+      makeOptions({ cwd: repoDir, maxCommits: 0, codeOnly: true, all: true }),
+    );
+    const actions = unlimited.files[0].codeEvents.map((e) => e.action);
+    assert.deepEqual(actions, ['Introduced', 'Modified', 'Removed']);
+
+    const binPath = path.resolve(process.cwd(), 'dist', 'index.js');
+    const limitedCli = await execFileAsync(
+      process.execPath,
+      [binPath, 'calculateTax', '--max-commits', '1', '--code-only', '--all', '--json'],
+      { cwd: repoDir },
+    );
+    const parsed = JSON.parse(limitedCli.stdout);
+    assert.equal(parsed.commits.length, 1);
+    assert.equal(parsed.options.maxCommits, 1);
+    assert.equal(limitedCli.stderr, '');
+
+    const noticeCli = await execFileAsync(
+      process.execPath,
+      [binPath, 'calculateTax', '--max-commits', '1', '--code-only', '--all'],
+      { cwd: repoDir },
+    );
+    assert.match(
+      noticeCli.stderr,
+      /Matched \d+ commits; analyzing the 1 most recent\. Pass --max-commits 0 to scan all\./,
+    );
   });
 
   it('supports --line-numbers and --full-hash in JSON and terminal output', async () => {

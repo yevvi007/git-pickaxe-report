@@ -64,6 +64,7 @@ export async function buildLifecycleReport(
   query: string,
   candidates: CandidateCommit[],
   options: CliOptions,
+  onProgress?: (current: number, total: number) => void,
 ): Promise<{ files: FileReport[]; commits: CommitReport[] }> {
   const matcher = createQueryMatcher(query, {
     regex: options.regex,
@@ -93,7 +94,9 @@ export async function buildLifecycleReport(
     return state;
   };
 
-  for (const candidate of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    onProgress?.(i + 1, candidates.length);
     for (const fileChange of candidate.files) {
       const targetPath = fileChange.path;
 

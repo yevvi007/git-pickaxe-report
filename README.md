@@ -51,6 +51,7 @@ git-pickaxe-report <query> [options]
 | `--group-by <mode>` | Group output by `commit` (default) or `file` |
 | `--line-numbers` | Show 1-based line numbers for matched occurrences (default `false`; terminal caps at 10, JSON always includes full `lines`) |
 | `--full-hash` | Show full 40-character commit hashes (default `false`; JSON always includes both `hash` and `shortHash`) |
+| `--max-commits <n>` | Analyze at most `n` most recent matching commits (default `100`; `0` means unlimited) |
 | `--json` | Emit structured JSON for scripting (includes `DOC` events/counts and `lines`) |
 
 ## Usage Examples

@@ -14,6 +14,8 @@ export interface CliOptions {
   json: boolean;
   lineNumbers: boolean;
   fullHash: boolean;
+  /** Max commits to analyze (0 = unlimited). */
+  maxCommits: number;
   /** Repository root; defaults to the process working directory. */
   cwd?: string;
 }
@@ -106,6 +108,7 @@ export interface PickaxeReport {
     groupBy: GroupByMode;
     lineNumbers: boolean;
     fullHash: boolean;
+    maxCommits: number;
   };
   summary: ReportSummary;
   files: FileReport[];

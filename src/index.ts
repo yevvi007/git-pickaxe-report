@@ -12,6 +12,15 @@ import {
 } from './report.js';
 import { CliOptions, GroupByMode } from './types.js';
 
+function parseMaxCommits(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new Error(
+      `Invalid --max-commits value "${value}". Expected a non-negative integer (0 means unlimited).`,
+    );
+  }
+  return Number(value);
+}
+
 export const VERSION = '1.0.0';
 
 /** Builds the Commander CLI program used by the executable entry point. */
@@ -66,30 +75,58 @@ export function buildProgram(): Command {
       'Show full 40-character commit hashes instead of short hashes',
       false,
     )
+    .option(
+      '--max-commits <n>',
+      'Analyze at most N most recent matching commits (0 = unlimited)',
+      parseMaxCommits,
+      100,
+    )
     .option('--json', 'Output structured JSON for scripting', false)
     .action(async (query: string, rawOpts: Record<string, unknown>) => {
-      const options: CliOptions = {
-        branch: rawOpts.branch as string | undefined,
-        allBranches: Boolean(rawOpts.allBranches),
-        ignoreCase: Boolean(rawOpts.ignoreCase),
-        regex: Boolean(rawOpts.regex),
-        path: rawOpts.path as string | undefined,
-        codeOnly: Boolean(rawOpts.codeOnly),
-        all: Boolean(rawOpts.all),
-        groupBy: (rawOpts.groupBy as GroupByMode) ?? 'commit',
-        json: Boolean(rawOpts.json),
-        lineNumbers: Boolean(rawOpts.lineNumbers),
-        fullHash: Boolean(rawOpts.fullHash),
+      let options: CliOptions;
+      try {
+        options = {
+          branch: rawOpts.branch as string | undefined,
+          allBranches: Boolean(rawOpts.allBranches),
+          ignoreCase: Boolean(rawOpts.ignoreCase),
+          regex: Boolean(rawOpts.regex),
+          path: rawOpts.path as string | undefined,
+          codeOnly: Boolean(rawOpts.codeOnly),
+          all: Boolean(rawOpts.all),
+          groupBy: (rawOpts.groupBy as GroupByMode) ?? 'commit',
+          json: Boolean(rawOpts.json),
+          lineNumbers: Boolean(rawOpts.lineNumbers),
+          fullHash: Boolean(rawOpts.fullHash),
+          maxCommits:
+            (rawOpts.maxCommits as number | undefined) ?? 100,
+        };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        process.stderr.write(`${pc.red(`Error: ${message}`)}\n`);
+        process.exitCode = 1;
+        return;
+      }
+
+      let interrupted = false;
+      const onSigint = () => {
+        interrupted = true;
+        if (!options.json && process.stderr.isTTY) {
+          process.stderr.write('\r\x1b[2K');
+        }
+        process.exit(130);
       };
+      process.once('SIGINT', onSigint);
 
       try {
         const report = await generatePickaxeReport(query, options);
+        if (interrupted) return;
         if (options.json) {
           process.stdout.write(`${formatJsonReport(report)}\n`);
         } else {
           process.stdout.write(`${formatTerminalReport(report)}\n`);
         }
       } catch (err: unknown) {
+        if (interrupted) return;
         if (err instanceof ValidationError || err instanceof GitError) {
           process.stderr.write(`${pc.red(`Error: ${err.message}`)}\n`);
           process.exitCode = 1;
@@ -98,6 +135,8 @@ export function buildProgram(): Command {
         const message = err instanceof Error ? err.message : String(err);
         process.stderr.write(`${pc.red(`Unexpected error: ${message}`)}\n`);
         process.exitCode = 1;
+      } finally {
+        process.removeListener('SIGINT', onSigint);
       }
     });
 
