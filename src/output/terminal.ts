@@ -126,6 +126,17 @@ export function formatTerminalReport(report: PickaxeReport): string {
   }
 
   if (report.options.groupBy === 'commit') {
+    const termWidth = Math.max(80, process.stdout.columns || 120);
+    const borders = report.options.lineNumbers ? 6 : 5;
+    const remaining = Math.max(20, termWidth - borders - 34);
+    const lineNumsWidth = report.options.lineNumbers
+      ? Math.max(18, Math.min(44, Math.floor(remaining * 0.35)))
+      : 0;
+    const fileWidth = Math.max(10, report.options.lineNumbers ? remaining - lineNumsWidth : remaining);
+    const colWidths = report.options.lineNumbers
+      ? [10, 12, fileWidth, 12, lineNumsWidth]
+      : [10, 12, fileWidth, 12];
+
     for (const commitGroup of report.commits) {
       const { commit, events } = commitGroup;
       lines.push(
@@ -144,6 +155,8 @@ export function formatTerminalReport(report: PickaxeReport): string {
       }
       const table = new Table({
         head,
+        colWidths,
+        wordWrap: true,
         style: { head: [], border: ['dim'] },
       });
 
@@ -165,11 +178,15 @@ export function formatTerminalReport(report: PickaxeReport): string {
         const row = [
           typeStr,
           actionStr,
-          ev.file,
+          { content: ev.file, wordWrap: true, wrapOnWordBoundary: false },
           `${ev.beforeCount} -> ${ev.afterCount}`,
         ];
         if (report.options.lineNumbers) {
-          row.push(formatLines(ev.lines));
+          row.push({
+            content: formatLines(ev.lines),
+            wordWrap: true,
+            wrapOnWordBoundary: true,
+          });
         }
         table.push(row);
       }
