@@ -8,6 +8,7 @@ A TypeScript CLI developer tool that generates a structured **lifecycle report**
 - **Release Tag Detection**: Resolves the earliest Git tag containing each reported commit (`git tag --contains <hash> --sort=creatordate`).
 - **Branch Scoping**: Defaults to the current branch (`HEAD`), or target a specific `--branch`, or scan `--all-branches` (appending `Branches:` next to `Release:` only when `--all-branches` is passed).
 - **Flexible Query & Output**: Exact string or `--regex`, `-i` case-insensitive matching, `--path` glob filtering, `--code-only` (hides `COMMENT`/`DOC`), `--all` intermediate commits, `--group-by commit | file`, `--line-numbers`, `--full-hash`, and `--json`.
+- **File Lifecycle Annotations**: Marks whole-file create/delete events as `(file created)` / `(file deleted)` in terminal output and includes `fileStatus` (`created`/`deleted`/`modified`) in `--json`.
 - **Documentation & Binary Handling**: Classifies Markdown/text docs (`.md`, `.mdx`, `.rst`, `.txt`, `.adoc`, `README`, `CHANGELOG`, `LICENSE`, etc.) as `DOC`, decodes UTF-16 LE files, and skips binary files cleanly (via extension blocklist and Git's 8,000-byte NUL heuristic).
 
 ## Installation

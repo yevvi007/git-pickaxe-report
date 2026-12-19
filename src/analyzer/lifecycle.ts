@@ -119,6 +119,12 @@ export async function buildLifecycleReport(
         continue;
       }
 
+      const fileStatus = !beforeBlob.exists
+        ? 'created'
+        : !afterBlob.exists
+          ? 'deleted'
+          : 'modified';
+
       const docFile = isDocFile(targetPath);
       let beforeCode = 0;
       let afterCode = 0;
@@ -204,6 +210,7 @@ export async function buildLifecycleReport(
           category: 'CODE',
           action,
           file: targetPath,
+          fileStatus,
           commit: commitInfo,
           beforeCount: beforeCode,
           afterCount: afterCode,
@@ -238,6 +245,7 @@ export async function buildLifecycleReport(
           category: 'COMMENT',
           action,
           file: targetPath,
+          fileStatus,
           commit: commitInfo,
           beforeCount: beforeComment,
           afterCount: afterComment,
@@ -266,6 +274,7 @@ export async function buildLifecycleReport(
           category: 'DOC',
           action,
           file: targetPath,
+          fileStatus,
           commit: commitInfo,
           beforeCount: beforeDoc,
           afterCount: afterDoc,

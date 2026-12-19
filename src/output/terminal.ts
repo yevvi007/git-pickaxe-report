@@ -8,22 +8,46 @@ function formatCategoryTag(category: LifecycleEvent['category']): string {
   return pc.green('[DOC]');
 }
 
+function fileStatusSuffix(event: LifecycleEvent): string {
+  if (event.fileStatus === 'created') return ' (file created)';
+  if (event.fileStatus === 'deleted') return ' (file deleted)';
+  return '';
+}
+
 function formatActionLabel(event: LifecycleEvent): string {
   const base = `${event.action}:`;
+  const suffix = fileStatusSuffix(event);
   if (event.category === 'CODE') {
     const padded = base.padEnd(11, ' '); // aligns 'Introduced:' (11) and 'Removed:   ' (11)
-    if (event.action === 'Introduced') return pc.green(padded);
-    if (event.action === 'Removed') return pc.red(padded);
-    return pc.blue(padded);
+    const label = suffix ? `${event.action}:${pc.dim(suffix)}` : padded;
+    if (event.action === 'Introduced') return pc.green(label);
+    if (event.action === 'Removed') return pc.red(label);
+    return pc.blue(label);
   }
+  const label = `${base}${suffix ? pc.dim(suffix) : ''}`;
   if (event.category === 'DOC') {
-    if (event.action === 'Mentioned') return pc.green(base);
-    if (event.action === 'Removed') return pc.red(base);
-    return pc.blue(base);
+    if (event.action === 'Mentioned') return pc.green(label);
+    if (event.action === 'Removed') return pc.red(label);
+    return pc.blue(label);
   }
-  if (event.action === 'Mentioned') return pc.magenta(base);
-  if (event.action === 'Removed') return pc.red(base);
-  return pc.blue(base);
+  if (event.action === 'Mentioned') return pc.magenta(label);
+  if (event.action === 'Removed') return pc.red(label);
+  return pc.blue(label);
+}
+
+function formatCommitActionLabel(event: LifecycleEvent): string {
+  const suffix =
+    event.fileStatus === 'created'
+      ? '\n(file created)'
+      : event.fileStatus === 'deleted'
+        ? '\n(file deleted)'
+        : '';
+  const action = event.action;
+  const label = suffix ? `${action}${pc.dim(suffix)}` : action;
+  if (action === 'Introduced') return pc.green(label);
+  if (action === 'Removed') return pc.red(label);
+  if (action === 'Mentioned') return pc.magenta(label);
+  return pc.blue(label);
 }
 
 function formatDeltaSuffix(event: LifecycleEvent, showAll: boolean): string {
@@ -127,18 +151,27 @@ export function formatTerminalReport(report: PickaxeReport): string {
 
   if (report.options.groupBy === 'commit') {
     const termWidth = Math.max(80, process.stdout.columns || 120);
-    const borders = report.options.lineNumbers ? 6 : 5;
-    const remaining = Math.max(20, termWidth - borders - 34);
-    const lineNumsWidth = report.options.lineNumbers
-      ? Math.max(18, Math.min(44, Math.floor(remaining * 0.35)))
-      : 0;
-    const fileWidth = Math.max(10, report.options.lineNumbers ? remaining - lineNumsWidth : remaining);
-    const colWidths = report.options.lineNumbers
-      ? [10, 12, fileWidth, 12, lineNumsWidth]
-      : [10, 12, fileWidth, 12];
 
     for (const commitGroup of report.commits) {
       const { commit, events } = commitGroup;
+      const hasFileLifecycle = events.some(
+        (ev) => ev.fileStatus === 'created' || ev.fileStatus === 'deleted',
+      );
+      const eventWidth = hasFileLifecycle ? 16 : 12;
+      const borders = report.options.lineNumbers ? 6 : 5;
+      const base = 10 + eventWidth + 12; // type + event + count
+      const remaining = Math.max(20, termWidth - borders - base);
+      const lineNumsWidth = report.options.lineNumbers
+        ? Math.max(18, Math.min(44, Math.floor(remaining * 0.35)))
+        : 0;
+      const fileWidth = Math.max(
+        10,
+        report.options.lineNumbers ? remaining - lineNumsWidth : remaining,
+      );
+      const colWidths = report.options.lineNumbers
+        ? [10, eventWidth, fileWidth, 12, lineNumsWidth]
+        : [10, eventWidth, fileWidth, 12];
+
       lines.push(
         `${pc.bold(pc.yellow(displayHash(commit, report.options.fullHash)))} (${commit.date}) by ${pc.bold(commit.author)} — "${commit.subject}"`,
       );
@@ -167,17 +200,9 @@ export function formatTerminalReport(report: PickaxeReport): string {
             : ev.category === 'COMMENT'
               ? pc.yellow('COMMENT')
               : pc.green('DOC');
-        const actionStr =
-          ev.action === 'Introduced'
-            ? pc.green(ev.action)
-            : ev.action === 'Removed'
-              ? pc.red(ev.action)
-              : ev.action === 'Mentioned'
-                ? pc.magenta(ev.action)
-                : pc.blue(ev.action);
         const row = [
           typeStr,
-          actionStr,
+          formatCommitActionLabel(ev),
           { content: ev.file, wordWrap: true, wrapOnWordBoundary: false },
           `${ev.beforeCount} -> ${ev.afterCount}`,
         ];

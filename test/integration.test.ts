@@ -460,3 +460,79 @@ describe('git-pickaxe-report DOC and binary handling', () => {
     assert.equal(report.files.find((f) => f.file === 'image.png'), undefined);
   });
 });
+
+describe('git-pickaxe-report file lifecycle annotations', () => {
+  let repoDir: string;
+
+  before(async () => {
+    repoDir = mkdtempSync(path.join(tmpdir(), 'gpr-life-'));
+    await git(repoDir, ['init', '-b', 'main']);
+  });
+
+  after(() => {
+    if (repoDir) {
+      rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks newly added and deleted files and keeps in-place edits clean', async () => {
+    mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+    const file = path.join(repoDir, 'src', 'feature.ts');
+
+    writeFileSync(file, 'export const featureFlag = 1;\n', 'utf8');
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'feat: add feature flag'], {
+      GIT_AUTHOR_DATE: '2025-04-01T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-04-01T10:00:00Z',
+    });
+
+    writeFileSync(file, 'export const featureFlag = 2;\nexport const featureFlagAlias = featureFlag;\n', 'utf8');
+    await git(repoDir, ['add', '.']);
+    await git(repoDir, ['commit', '-m', 'refactor: tweak feature flag'], {
+      GIT_AUTHOR_DATE: '2025-04-02T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-04-02T10:00:00Z',
+    });
+
+    await git(repoDir, ['rm', 'src/feature.ts']);
+    await git(repoDir, ['commit', '-m', 'chore: remove feature flag'], {
+      GIT_AUTHOR_DATE: '2025-04-03T10:00:00Z',
+      GIT_COMMITTER_DATE: '2025-04-03T10:00:00Z',
+    });
+
+    const report = await generatePickaxeReport(
+      'featureFlag',
+      makeOptions({ cwd: repoDir, all: true, groupBy: 'commit' }),
+    );
+
+    const events = report.commits.flatMap((c) => c.events);
+    const created = events.find((e) => e.commit.subject === 'feat: add feature flag');
+    const modified = events.find((e) => e.commit.subject === 'refactor: tweak feature flag');
+    const deleted = events.find((e) => e.commit.subject === 'chore: remove feature flag');
+    assert.ok(created);
+    assert.ok(modified);
+    assert.ok(deleted);
+    assert.equal(created.fileStatus, 'created');
+    assert.equal(modified.fileStatus, 'modified');
+    assert.equal(deleted.fileStatus, 'deleted');
+
+    const terminal = stripAnsi(formatTerminalReport(report));
+    assert.match(terminal, /Introduced[\s\S]{0,120}\(file created\)/);
+    assert.match(terminal, /Removed[\s\S]{0,120}\(file deleted\)/);
+    assert.doesNotMatch(terminal, /Modified[\s\S]{0,40}\(file created\)/);
+    assert.doesNotMatch(terminal, /Modified[\s\S]{0,40}\(file deleted\)/);
+    // in-place edit should have no lifecycle annotation
+    const modifiedBlock = terminal.split('refactor: tweak feature flag')[1]?.split('chore: remove feature flag')[0] ?? '';
+    assert.doesNotMatch(modifiedBlock, /\(file created\)|\(file deleted\)/);
+
+    const fileGrouped = stripAnsi(
+      formatTerminalReport(
+        await generatePickaxeReport(
+          'featureFlag',
+          makeOptions({ cwd: repoDir, all: true, groupBy: 'file' }),
+        ),
+      ),
+    );
+    assert.match(fileGrouped, /Introduced: .*\(file created\)/);
+    assert.match(fileGrouped, /Removed: .*\(file deleted\)/);
+  });
+});

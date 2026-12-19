@@ -57,11 +57,16 @@ export type EventCategory = 'CODE' | 'COMMENT' | 'DOC';
 /** How the occurrence count changed at a commit. */
 export type EventAction = 'Introduced' | 'Removed' | 'Mentioned' | 'Modified';
 
+/** Whole-file lifecycle status for the file touched by an event. */
+export type FileStatus = 'created' | 'deleted' | 'modified';
+
 /** One classified occurrence-count change in a file at a commit. */
 export interface LifecycleEvent {
   category: EventCategory;
   action: EventAction;
   file: string;
+  /** Whether the file itself was created, deleted, or modified in this commit. */
+  fileStatus?: FileStatus;
   commit: CommitInfo;
   beforeCount: number;
   afterCount: number;
